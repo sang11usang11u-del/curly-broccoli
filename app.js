@@ -9,7 +9,6 @@
 
   var TODAY = D.generated || '2026-12-17';
   var DEC_START = '2026-12-01';
-  var ST = { all: '전체', d7: '최근 7일', dec: '12월 거래', old: '30일+ 미거래' };
 
   var B = { lon0: 127.52, lon1: 129.43, lat0: 34.62, lat1: 35.96 };
   function merc(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI; }
@@ -27,7 +26,7 @@
   var scrim = document.getElementById('scrim');
   var qEl = document.getElementById('q');
 
-  var state = { tab: 'map', staff: '전체', region: '전체', status: 'all', q: '', sel: null, sort: 'recent' };
+  var state = { tab: 'map', staff: '전체', region: '전체', q: '', sel: null, sort: 'recent' };
   var view = { k: 1, cx: (B.lon0 + B.lon1) / 2, cy: (WY(B.lat0) + WY(B.lat1)) / 2 };
   var W = 0, H = 0, s0 = 1, dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   var C = { emp: {}, byId: {} };
@@ -728,19 +727,10 @@
     return [it.name, it.rep, it.addr, it.addr1, it.addr2, it.s, it.sn, it.id, it.jong, it.up, it.sgg, it.region, it.dong]
       .filter(Boolean).join(' ').toLowerCase();
   }
-  function statusOk(it) {
-    if (state.status === 'all') return true;
-    var d = it.days;
-    if (state.status === 'd7') return d != null && d <= 7;
-    if (state.status === 'dec') return !!it.last && it.last >= DEC_START;
-    if (state.status === 'old') return d == null || d >= 30;
-    return true;
-  }
   function pass(it, skip) {
     if (state.q && hay(it).indexOf(state.q) < 0) return false;
     if (skip !== 'staff' && state.staff !== '전체' && it.s !== state.staff) return false;
     if (skip !== 'region' && state.region !== '전체' && it.region !== state.region) return false;
-    if (skip !== 'status' && !statusOk(it)) return false;
     return true;
   }
   function current() { return ITEMS.filter(function (it) { return pass(it, null); }); }
@@ -767,7 +757,6 @@
   function renderChips() {
     var rowS = document.getElementById('rowStaff');
     var rowR = document.getElementById('rowRegion');
-    var rowT = document.getElementById('rowStatus');
     rowS.innerHTML = '<span class="lab">사원</span>' +
       chipHTML('전체', '전체', state.staff === '전체', ITEMS.filter(function (i) { return pass(i, 'staff'); }).length, null, false, false) +
       EMPS.map(function (e) {
@@ -779,15 +768,7 @@
         var n = ITEMS.filter(function (i) { return pass(i, 'region') && (r === '전체' || i.region === r); }).length;
         return chipHTML(r, r, state.region === r, n, null, n === 0 && state.region !== r, false);
       }).join('');
-    var save = state.status;
-    rowT.innerHTML = '<span class="lab">거래</span>' +
-      Object.keys(ST).map(function (k) {
-        state.status = k;
-        var n = ITEMS.filter(function (i) { return pass(i, null); }).length;
-        return chipHTML(k, ST[k], save === k, n, null, n === 0 && save !== k, false);
-      }).join('');
-    state.status = save;
-    [rowS, rowR, rowT].forEach(centerActive);
+    [rowS, rowR].forEach(centerActive);
   }
   function centerActive(row) {
     var el = row.querySelector('.chip.on');
@@ -956,7 +937,7 @@
       (it.jong ? '<span class="badge k">' + esc(it.jong) + '</span>' : '') + '</div>' +
       routeSumHTML(it) +
       '<iframe id="gmapFrame" title="거래처 위치 지도" style="width:100%;height:210px;border:0;border-radius:12px"></iframe>' +
-      '<p class="mapnote">지도는 구글 지도 기준입니다. 주소를 복사해 내비게이션에 붙여넣어도 됩니다.</p>' +
+      '<p class="mapnote">지도는 Pickle 앱에서 표시됩니다. 주소를 복사해 내비게이션에 붙여넣어도 됩니다.</p>' +
       '<dl class="facts">' +
       '<dt>담당</dt><dd style="color:var(--e-' + it.s + ');font-weight:800">' + esc(it.s + ' · ' + it.sn) + '</dd>' +
       '<dt>대표자</dt><dd>' + (it.rep ? esc(it.rep) : '-') + '</dd>' +
@@ -988,7 +969,7 @@
       '<div class="saved" id="saved">저장됨</div></div>';
 
     var f = document.getElementById('gmapFrame');
-    if (f) f.src = 'https://maps.google.com/maps?q=' + it.lat.toFixed(6) + ',' + it.lng.toFixed(6) + '&z=16&output=embed';
+    if (f) f.src = 'embed/googlemap/' + it.lat.toFixed(6) + ',' + it.lng.toFixed(6) + ',16';
 
     document.getElementById('shClose').addEventListener('click', closeDetail);
     document.getElementById('copyAddr').addEventListener('click', function () {
@@ -1561,10 +1542,9 @@
     var row = b.parentNode.id, v = b.dataset.v;
     if (row === 'rowStaff') state.staff = v;
     else if (row === 'rowRegion') state.region = v;
-    else if (row === 'rowStatus') state.status = v;
     renderChips(); renderList(); render();
-    if (row !== 'rowStatus' && (state.staff !== '전체' || state.region !== '전체')) fitTo(current());
-    else if (state.staff === '전체' && state.region === '전체') zoomAll();
+    if (state.staff !== '전체' || state.region !== '전체') fitTo(current());
+    else zoomAll();
   });
 
   var qTimer = 0;
