@@ -1178,7 +1178,6 @@
       var sggCount = {};
       mine.forEach(function (i) { sggCount[i.sgg] = (sggCount[i.sgg] || 0) + 1; });
       var tops = Object.keys(sggCount).sort(function (a, b) { return sggCount[b] - sggCount[a]; }).slice(0, 3);
-      var old = mine.slice().sort(function (a, b) { return (b.days == null ? 99999 : b.days) - (a.days == null ? 99999 : a.days); }).slice(0, 3);
       return '<article class="scard" data-s="' + esc(e.s) + '" style="--cc:var(--e-' + e.s + ')">' +
         '<div class="sc-top"><span class="sc-letter">' + esc(e.s) + '</span>' +
         '<div class="sc-who"><b>' + esc(e.name) + '</b><small>' + mine.length + '곳</small></div>' +
@@ -1190,9 +1189,6 @@
         '<div class="sc-regions">' + tops.map(function (t) {
           return '<span>' + esc(t) + ' <b>' + sggCount[t] + '</b></span>';
         }).join('') + '</div>' +
-        '<div class="sc-top5">오래된 곳: ' + old.map(function (o) {
-          return esc(o.name) + ' <b>' + gapTxt(o.days) + '</b>';
-        }).join(' · ') + '</div>' +
         '</article>';
     }).join('');
     document.getElementById('staffGrid').innerHTML = html;

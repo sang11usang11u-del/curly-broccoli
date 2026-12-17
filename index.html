@@ -103,6 +103,21 @@
   .tab b{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;opacity:.85}
   .tab.on{background:var(--on-bg);color:var(--on-fg);border-color:var(--on-bg);box-shadow:0 4px 12px rgba(0,67,154,.22)}
   .tab.on b{opacity:1}
+  /* 담당자별 현황 탭 — 왼쪽 파란 지도 탭과 반대되는 보색(오렌지/앰버)으로 구분 */
+  .tab[data-tab="staff"]{border-color:#FDBA8C;background:#FFF4ED;color:#C2410C}
+  .tab[data-tab="staff"] b{opacity:1;color:#EA580C}
+  .tab[data-tab="staff"]:hover{border-color:#FB923C;background:#FFEDE0}
+  .tab[data-tab="staff"].on{background:linear-gradient(135deg,#C2410C 0%,#EA580C 58%,#F97316 100%);border-color:#EA580C;color:#FFFFFF;
+    box-shadow:0 4px 12px rgba(234,88,12,.32)}
+  .tab[data-tab="staff"].on b{opacity:.94;color:#FFFFFF}
+  @media (prefers-color-scheme: dark){
+    .tab[data-tab="staff"]{border-color:#8A3E12;background:#2A1408;color:#FDBA74}
+    .tab[data-tab="staff"] b{color:#FB923C}
+    .tab[data-tab="staff"]:hover{border-color:#EA580C;background:#3A1B0B}
+    .tab[data-tab="staff"].on{background:linear-gradient(135deg,#C2410C 0%,#EA580C 58%,#F97316 100%);border-color:#F97316;color:#FFFFFF;
+      box-shadow:0 4px 14px rgba(234,88,12,.46)}
+    .tab[data-tab="staff"].on b{opacity:.94;color:#FFFFFF}
+  }
 
   /* ---------- filters ---------- */
   .filters{flex:0 0 auto;margin:7px 10px 0;background:var(--paper2);border:1.5px solid var(--line);
@@ -314,8 +329,6 @@
   .sc-regions{margin-top:6px;font-size:10.5px;color:var(--ink2);line-height:1.45;display:flex;gap:4px;flex-wrap:wrap}
   .sc-regions span{border:1px solid var(--line);border-radius:5px;padding:1px 5px;background:var(--paper)}
   .sc-regions span b{font-family:'JetBrains Mono',monospace;color:var(--ink);font-weight:500}
-  .sc-top5{margin-top:6px;font-size:10.5px;color:var(--ink3);line-height:1.5}
-  .sc-top5 b{color:var(--ink2);font-weight:600}
 
   /* ---------- sheet ---------- */
   .scrim{position:fixed;inset:0;background:rgba(4,16,36,.44);opacity:0;pointer-events:none;transition:opacity .22s;z-index:20;
