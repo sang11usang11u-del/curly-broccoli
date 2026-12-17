@@ -1660,8 +1660,10 @@
   /* ---------------- boot ---------------- */
   function renderAll() { renderChips(); renderList(); render(); }
   function boot() {
-    document.getElementById('hdDate').textContent = TODAY.replace(/-/g, '.');
-    document.getElementById('stampN').textContent = ITEMS.length;
+    var elDate = document.getElementById('hdDate');
+    if (elDate) elDate.textContent = TODAY.replace(/-/g, '.');
+    var elStamp = document.getElementById('stampN');
+    if (elStamp) elStamp.textContent = ITEMS.length;
     document.getElementById('tabMapN').textContent = ITEMS.length;
     document.getElementById('tabStaffN').textContent = EMPS.length;
     readPalette();
