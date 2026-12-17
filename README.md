@@ -2,7 +2,8 @@
 
 동림주류 영업 담당자용 거래처 지도 웹페이지입니다. 링크를 받은 사람이 브라우저에서 바로 열어 쓸 수 있습니다.
 
-- 주소: https://sang11usang11u-del.github.io/donglim-client-map/
+- 주소: https://sang11usang11u-del.github.io/curly-broccoli/
+- 저장소: `sang11usang11u-del/curly-broccoli` (main 브랜치 → GitHub Pages)
 - 검색엔진 색인 방지: `robots.txt` + `<meta name="robots" content="noindex, nofollow">`
 
 ## 파일
@@ -14,6 +15,13 @@
 | `data.js` | 거래처 694곳 데이터 (상호·대표자·연락처·주소·좌표·담당·최종거래) |
 | `dongs.js` | 동네 기준점 좌표 |
 | `geo.js` | 부산·경남 해안선·경계 지도 데이터 |
+
+## 디자인 (2026-12-17 개편)
+
+- 메인 색: 루미너스 블루 `#00439A` (WGSN·Coloro 2027 올해의 컬러), 딥 `#002D6B`, 미드 `#3369AE`
+- 서피스: 아이스 블루 `#F2F6FC` / `#E6EEF9`, 화이트 `#FFFFFF`, 본문 `#101B2D`
+- 상단 태그 배지, 헤더·필터·지도·목록 파트별 1.5px 테두리(`#B9CCE6`)와 1px 구분선(`#D5E2F4`)
+- 사원 12명(A~Z) 구분 핀·배지 색은 식별용으로 그대로 유지 (`--e-A` ~ `--e-Z`)
 
 ## 메모 저장
 
