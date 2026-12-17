@@ -937,7 +937,7 @@
       (it.jong ? '<span class="badge k">' + esc(it.jong) + '</span>' : '') + '</div>' +
       routeSumHTML(it) +
       '<iframe id="gmapFrame" title="거래처 위치 지도" style="width:100%;height:210px;border:0;border-radius:12px"></iframe>' +
-      '<p class="mapnote">지도는 Pickle 앱에서 표시됩니다. 주소를 복사해 내비게이션에 붙여넣어도 됩니다.</p>' +
+      '<p class="mapnote">지도는 구글 지도 기준입니다. 주소를 복사해 내비게이션에 붙여넣어도 됩니다.</p>' +
       '<dl class="facts">' +
       '<dt>담당</dt><dd style="color:var(--e-' + it.s + ');font-weight:800">' + esc(it.s + ' · ' + it.sn) + '</dd>' +
       '<dt>대표자</dt><dd>' + (it.rep ? esc(it.rep) : '-') + '</dd>' +
@@ -969,7 +969,7 @@
       '<div class="saved" id="saved">저장됨</div></div>';
 
     var f = document.getElementById('gmapFrame');
-    if (f) f.src = 'embed/googlemap/' + it.lat.toFixed(6) + ',' + it.lng.toFixed(6) + ',16';
+    if (f) f.src = 'https://maps.google.com/maps?q=' + it.lat.toFixed(6) + ',' + it.lng.toFixed(6) + '&z=16&output=embed';
 
     document.getElementById('shClose').addEventListener('click', closeDetail);
     document.getElementById('copyAddr').addEventListener('click', function () {
