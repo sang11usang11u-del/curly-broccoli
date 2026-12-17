@@ -841,7 +841,7 @@
     shown = 0;
     cardsEl.innerHTML = '';
     if (!LIST.length) {
-      cardsEl.innerHTML = '<div class="empty"><b>조건에 맞는 거래처가 없습니다</b>검색어나 사원·지역·거래 필터를 바꿔 보세요.</div>';
+      cardsEl.innerHTML = '<div class="empty"><b>조건에 맞는 거래처가 없습니다</b>검색어나 사원·지역 필터를 바꿔 보세요.</div>';
     } else {
       appendCards(BATCH);
     }
