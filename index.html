@@ -34,8 +34,9 @@
     --ttl-line:#002D6B; --ttl-hi:#7FE3FF;
     --ttl-shadow:0 10px 24px rgba(0,45,107,.28),0 0 0 3px color-mix(in srgb,var(--blue) 14%,transparent),inset 0 1px 0 rgba(255,255,255,.22);
     --gps:#0B63C4; --gps-soft:rgba(11,99,196,.12);
-    --e-A:#d33f3f; --e-B:#e07a1f; --e-C:#c2a01a; --e-D:#7ba428; --e-E:#2f9e57; --e-F:#12a08f;
-    --e-G:#2b82c9; --e-H:#5a5ed0; --e-I:#8f4bc4; --e-J:#cf3f9c; --e-L:#a05a3a; --e-Z:#767f87;
+    /* 사원별 색 — 코드와 같은 순번(1~12)으로 이름 붙인다 */
+    --e-1:#d33f3f; --e-2:#e07a1f; --e-3:#c2a01a; --e-4:#7ba428; --e-5:#2f9e57; --e-6:#12a08f;
+    --e-7:#2b82c9; --e-8:#5a5ed0; --e-9:#8f4bc4; --e-10:#cf3f9c; --e-11:#a05a3a; --e-12:#767f87;
   }
   @media (prefers-color-scheme: dark){
     :root{
@@ -52,8 +53,8 @@
       --ttl-line:#3C7BD9; --ttl-hi:#8CE8FF;
       --ttl-shadow:0 10px 26px rgba(0,0,0,.55),0 0 0 3px color-mix(in srgb,var(--blue) 18%,transparent),inset 0 1px 0 rgba(255,255,255,.18);
       --gps:#4C9BEE; --gps-soft:rgba(76,155,238,.16);
-      --e-A:#ff6b5f; --e-B:#f59a4a; --e-C:#e5c352; --e-D:#a8cc55; --e-E:#55c983; --e-F:#38c8b6;
-      --e-G:#5ea6ee; --e-H:#8a8ff0; --e-I:#b57ff0; --e-J:#f06fc0; --e-L:#c98a63; --e-Z:#9aa4ac;
+      --e-1:#ff6b5f; --e-2:#f59a4a; --e-3:#e5c352; --e-4:#a8cc55; --e-5:#55c983; --e-6:#38c8b6;
+      --e-7:#5ea6ee; --e-8:#8a8ff0; --e-9:#b57ff0; --e-10:#f06fc0; --e-11:#c98a63; --e-12:#9aa4ac;
     }
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -259,6 +260,8 @@
   .c-top{display:flex;align-items:center;gap:6px;min-width:0}
   .c-stamp{flex:0 0 auto;width:17px;height:17px;border-radius:4px;background:var(--cc);color:#fff;font-family:'JetBrains Mono',monospace;
     font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1}
+  /* 두 자리 사원 번호(10·11·12)는 배지 폭을 넓히고 글자를 한 단계 줄여 삐져나오지 않게 한다 */
+  .c-stamp.two{width:21px;font-size:9px;letter-spacing:-.03em}
   .c-name{font-size:14px;font-weight:800;letter-spacing:-.02em;line-height:1.25;word-break:keep-all;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .c-when{margin-left:auto;flex:0 0 auto;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;padding:2px 5px;border-radius:5px;
     border:1px solid transparent;line-height:1.25;white-space:nowrap}
@@ -320,6 +323,7 @@
   .sc-top{display:flex;align-items:center;gap:9px}
   .sc-letter{flex:0 0 auto;width:26px;height:26px;border-radius:6px;background:var(--cc);color:#fff;font-family:'JetBrains Mono',monospace;
     font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .sc-letter.two{font-size:11.5px;letter-spacing:-.03em}
   .sc-who{min-width:0}
   .sc-who b{font-size:14px;font-weight:800;letter-spacing:-.02em}
   .sc-who small{margin-left:6px;font-size:10.5px;color:var(--ink3);font-family:'JetBrains Mono',monospace}
@@ -350,6 +354,7 @@
   .sh-stamp{flex:0 0 auto;margin-top:2px;width:34px;height:34px;border-radius:8px;background:var(--cc);color:#fff;
     display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
   .sh-stamp b{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700}
+  .sh-stamp b.two{font-size:12.5px;letter-spacing:-.03em}
   .sh-stamp span{font-size:7.5px;letter-spacing:.02em;opacity:.9;margin-top:1px}
   .sh-name{font-size:19px;font-weight:800;line-height:1.22;letter-spacing:-.025em;word-break:keep-all}
   .sh-sub{margin:3px 0 0;font-size:11.5px;color:var(--ink2)}

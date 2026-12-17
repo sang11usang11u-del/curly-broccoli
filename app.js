@@ -4,6 +4,14 @@
   var D = window.CLIENTS, G = window.GEO;
   var ITEMS = D.items;
   var EMPS = D.employees;
+  /* 사원 코드 표시 — 엑셀 원본 코드(A~Z) 대신 기존 순서 그대로 아라비아 숫자(1~12)로 쓴다.
+     원본 코드는 data.js에 그대로 남겨 두고, 화면 표시·필터·색·정렬은 모두 숫자 코드로 맞춘다. */
+  var CODE_NO = {};
+  EMPS.forEach(function (e, i) {
+    CODE_NO[e.s] = String(i + 1);
+    e.s = String(i + 1);
+  });
+  ITEMS.forEach(function (it) { if (CODE_NO[it.s]) it.s = CODE_NO[it.s]; });
   var EMP = {};
   EMPS.forEach(function (e) { EMP[e.s] = e; });
 
@@ -561,14 +569,15 @@
         ctx.beginPath(); ctx.arc(x, y, 14, 0, 6.2832);
         ctx.fillStyle = col; ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1;
       }
-      var r = showLetter ? 6.2 : sel ? 5.4 : 4.1;
+      var two = String(it.s).length > 1;
+      var r = showLetter ? (two ? 7.4 : 6.2) : sel ? 5.4 : 4.1;
       ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832);
       ctx.fillStyle = col; ctx.fill();
       ctx.lineWidth = showLetter ? 1.6 : sel ? 2.4 : 1.6;
       ctx.strokeStyle = C.paper; ctx.stroke();
       if (showLetter) {
         ctx.fillStyle = '#fff';
-        ctx.font = '700 7.5px "JetBrains Mono", monospace';
+        ctx.font = '700 ' + (two ? 6 : 7.5) + 'px "JetBrains Mono", monospace';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(it.s, x, y + 0.4);
       }
@@ -795,7 +804,7 @@
     var dm = distOf(it);
     var loc = it.dong ? ((it.sgg || '').split(' ').pop() + ' ' + it.dong) : (it.sgg || '');
     return '<article class="card" data-id="' + esc(it.id) + '" style="--cc:var(--e-' + it.s + ')">' +
-      '<div class="c-top"><span class="c-stamp">' + esc(it.s) + '</span>' +
+      '<div class="c-top"><span class="c-stamp' + (String(it.s).length > 1 ? ' two' : '') + '">' + esc(it.s) + '</span>' +
       '<span class="c-name">' + esc(it.name) + '</span>' +
       (hasMemo ? '<span class="c-memo" title="메모 있음">✎</span>' : '') +
       (dm != null ? '<span class="c-dist">' + fmtDist(dm) + '</span>' : '') +
@@ -927,7 +936,7 @@
 
     sheetBody.innerHTML =
       '<div class="sh-top">' +
-      '<div class="sh-stamp" style="--cc:var(--e-' + it.s + ')"><b>' + esc(it.s) + '</b><span>' + esc(it.sn) + '</span></div>' +
+      '<div class="sh-stamp" style="--cc:var(--e-' + it.s + ')"><b' + (String(it.s).length > 1 ? ' class="two"' : '') + '>' + esc(it.s) + '</b><span>' + esc(it.sn) + '</span></div>' +
       '<div style="min-width:0"><div class="sh-name">' + esc(it.name) + '</div>' +
       '<p class="sh-sub"><span class="mono">' + esc(it.id) + '</span> · ' + esc(it.sgg + (it.dong ? ' ' + it.dong : '')) + '</p></div>' +
       '<button class="sh-x" id="shClose" type="button" aria-label="닫기">✕</button></div>' +
@@ -1179,7 +1188,7 @@
       mine.forEach(function (i) { sggCount[i.sgg] = (sggCount[i.sgg] || 0) + 1; });
       var tops = Object.keys(sggCount).sort(function (a, b) { return sggCount[b] - sggCount[a]; }).slice(0, 3);
       return '<article class="scard" data-s="' + esc(e.s) + '" style="--cc:var(--e-' + e.s + ')">' +
-        '<div class="sc-top"><span class="sc-letter">' + esc(e.s) + '</span>' +
+        '<div class="sc-top"><span class="sc-letter' + (String(e.s).length > 1 ? ' two' : '') + '">' + esc(e.s) + '</span>' +
         '<div class="sc-who"><b>' + esc(e.name) + '</b><small>' + mine.length + '곳</small></div>' +
         '<span class="sc-go">지도 보기 →</span></div>' +
         '<div class="sc-bar"><i class="b7" style="width:' + (c7 / n * 100).toFixed(1) + '%"></i>' +
