@@ -1093,6 +1093,31 @@
     setMapMode(km.mode === 'normal' ? 'sat' : 'normal');
   });
 
+  /* ---------------- 전체화면 지도 토글 ---------------- */
+  var fullOn = false;
+  function setFull(force) {
+    var on = (typeof force === 'boolean') ? force : !fullOn;
+    if (on === fullOn) return;
+    fullOn = on;
+    box.classList.toggle('full', fullOn);
+    document.body.classList.toggle('mapfull', fullOn);
+    var b = document.getElementById('zfull'), t = document.getElementById('zfullTxt');
+    if (b) {
+      b.classList.toggle('on', fullOn);
+      b.setAttribute('aria-pressed', fullOn ? 'true' : 'false');
+      b.setAttribute('aria-label', fullOn ? '전체화면 닫기(축소)' : '전체화면으로 보기');
+      b.title = fullOn ? '축소' : '전체화면';
+    }
+    if (t) t.textContent = fullOn ? '축소' : '전체화면';
+    var kick = function () { if (km.ready) { try { km.map.invalidateSize(); } catch (e) {} } };
+    kick();
+    if (window.requestAnimationFrame) requestAnimationFrame(kick);
+    setTimeout(kick, 80);
+    setTimeout(kick, 240);
+    if (fullOn) toast('전체화면 지도 · 오른쪽 위 ‘축소’를 누르면 돌아와요');
+  }
+  document.getElementById('zfull').addEventListener('click', function () { setFull(); });
+
   /* ---------------- events: tabs & filters ---------------- */
   document.querySelector('.tabs').addEventListener('click', function (e) {
     var b = e.target.closest('.tab'); if (!b) return;
@@ -1105,7 +1130,7 @@
     document.body.classList.toggle('tab-staff', state.tab === 'staff');
     document.querySelector('.filters').style.display = state.tab === 'staff' ? 'none' : '';
     document.querySelector('header.hd .search').style.display = state.tab === 'staff' ? 'none' : '';
-    if (state.tab === 'staff') closeDetail();
+    if (state.tab === 'staff') { closeDetail(); if (fullOn) setFull(false); }
     else setTimeout(function () { if (km.ready) { try { km.map.invalidateSize(); } catch (err) {} } }, 60);
   });
 
@@ -1225,6 +1250,7 @@
     if (e.key !== 'Escape') return;
     if (sheet.classList.contains('on')) closeDetail();
     else if (ROUTE) closeRoute();
+    else if (fullOn) setFull(false);
   });
 
   /* ---------------- boot ---------------- */
@@ -1262,7 +1288,8 @@
   window.__curly = {
     km: km, state: state, C: C,
     list: function () { return LIST; },
-    fitCurrent: fitCurrent, fitAll: fitAll, openDetail: openDetail, setMapMode: setMapMode
+    fitCurrent: fitCurrent, fitAll: fitAll, openDetail: openDetail, setMapMode: setMapMode,
+    setFull: setFull, isFull: function () { return fullOn; }
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
