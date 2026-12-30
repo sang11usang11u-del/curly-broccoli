@@ -17,7 +17,7 @@
   var EMP = {};
   EMPS.forEach(function (e) { EMP[e.s] = e; });
 
-  var TODAY = D.generated || '2026-12-17';
+  var TODAY = D.generated || '2026-12-30';
   var DEC_START = '2026-12-01';
 
   /* 지도 설정 — 부산·경남 신규 업장 지도와 같은 무료 지도 구조 */
@@ -588,7 +588,7 @@
     } else {
       var f = document.createElement('div');
       f.className = 'footnote';
-      f.textContent = '동림주류 거래처 현황 ' + TODAY + ' 기준 · ' + LIST.length + '곳 표시 · 좌표는 주소 기반(구글 지오코딩).';
+      f.textContent = '동림주류 거래처 현황 ' + TODAY + ' 기준 · ' + LIST.length + '곳 표시 · 좌표는 주소 기반(지오코딩).';
       cardsEl.appendChild(f);
     }
     if (before === 0) cardsEl.scrollTop = 0;
