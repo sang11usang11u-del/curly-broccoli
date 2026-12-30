@@ -34,6 +34,10 @@
   /* ---------------- elements ---------------- */
   var box = document.getElementById('mapbox');
   var mapEl = document.getElementById('map');
+  var mainEl = document.querySelector('main');
+  var listSecEl = document.getElementById('listSec');
+  var jumpEl = document.getElementById('listJump');
+  var viewFab = document.getElementById('viewFab');
   var mapLoading = document.getElementById('mapLoading');
   var cardsEl = document.getElementById('cards');
   var sheet = document.getElementById('sheet');
@@ -606,7 +610,60 @@
     markSelected();
     renderLegend();
     renderMarkers();
+    updateViewToggle();
   }
+
+  /* ---------------- 목록 진입 바 · 지도↔목록 전환 알약(모바일) ----------------
+     모바일은 main이 스크롤 컨테이너고, 지도가 화면 양보를 잘 안 해 목록이 잘 안 내려오던 문제를 막는다.
+     - 손잡이 바(#listJump): 누르면 목록 헤더로 스무스 스크롤, 위로 밀면 그대로 페이지 스크롤(pan-y)
+     - 알약(#viewFab): 지도가 크게 보일 땐 ‘📋 목록 N곳’, 목록에 들어가면 ‘🗺️ 지도 보기’로 자동 전환(1탭 왕복) */
+  var viewMode = 'listTop';
+  var scrollRaf = 0;
+
+  function scrollToList() {
+    if (!mainEl || !listSecEl) return;
+    var top = mainEl.scrollTop + (listSecEl.getBoundingClientRect().top - mainEl.getBoundingClientRect().top) - 2;
+    top = Math.max(0, Math.round(top));
+    try { mainEl.scrollTo({ top: top, behavior: 'smooth' }); }
+    catch (e) { mainEl.scrollTop = top; }
+  }
+  function scrollToMap() {
+    if (!mainEl) return;
+    try { mainEl.scrollTo({ top: 0, behavior: 'smooth' }); }
+    catch (e) { mainEl.scrollTop = 0; }
+  }
+  function updateViewToggle() {
+    var inList = false;
+    if (mainEl && listSecEl) {
+      var mr = mainEl.getBoundingClientRect();
+      var lt = listSecEl.getBoundingClientRect().top;
+      /* 목록 헤더가 main 영역 위꼭대기 30% 안으로 들어오면 ‘목록 안’으로 본다 */
+      inList = (lt - mr.top) <= mainEl.clientHeight * 0.30;
+    }
+    viewMode = inList ? 'inList' : 'listTop';
+    if (viewFab) {
+      viewFab.classList.toggle('to-map', inList);
+      viewFab.dataset.mode = inList ? 'map' : 'list';
+      viewFab.setAttribute('aria-label', inList ? '지도 위로 이동' : '거래처 목록으로 이동');
+      var ico = document.getElementById('viewFabIco'), txt = document.getElementById('viewFabTxt');
+      if (ico) ico.textContent = inList ? '🗺️' : '📋';
+      if (txt) txt.textContent = inList ? '지도 보기' : ('목록 ' + LIST.length + '곳');
+    }
+    if (jumpEl) {
+      var jn = document.getElementById('jumpN');
+      if (jn) jn.textContent = LIST.length;
+    }
+  }
+  function onMainScroll() {
+    if (scrollRaf) return;
+    var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 40); };
+    scrollRaf = raf(function () { scrollRaf = 0; updateViewToggle(); });
+  }
+  if (mainEl) mainEl.addEventListener('scroll', onMainScroll, { passive: true });
+  if (jumpEl) jumpEl.addEventListener('click', scrollToList);
+  if (viewFab) viewFab.addEventListener('click', function () {
+    if (viewMode === 'inList') scrollToMap(); else scrollToList();
+  });
 
   function updateMapHint() {
     var msg = document.getElementById('mapmsg');
@@ -1131,7 +1188,7 @@
     document.querySelector('.filters').style.display = state.tab === 'staff' ? 'none' : '';
     document.querySelector('header.hd .search').style.display = state.tab === 'staff' ? 'none' : '';
     if (state.tab === 'staff') { closeDetail(); if (fullOn) setFull(false); }
-    else setTimeout(function () { if (km.ready) { try { km.map.invalidateSize(); } catch (err) {} } }, 60);
+    else setTimeout(function () { if (km.ready) { try { km.map.invalidateSize(); } catch (err) {} } updateViewToggle(); }, 60);
   });
 
   document.querySelector('.filters').addEventListener('click', function (e) {
@@ -1268,6 +1325,7 @@
     updateSortAvailability();
     fitAll();
     updateArea();
+    updateViewToggle();
     if (window.ResizeObserver) {
       new ResizeObserver(function () { if (km.ready) { try { km.map.invalidateSize(); } catch (e) {} } }).observe(box);
     } else {
@@ -1289,7 +1347,9 @@
     km: km, state: state, C: C,
     list: function () { return LIST; },
     fitCurrent: fitCurrent, fitAll: fitAll, openDetail: openDetail, setMapMode: setMapMode,
-    setFull: setFull, isFull: function () { return fullOn; }
+    setFull: setFull, isFull: function () { return fullOn; },
+    scrollToList: scrollToList, scrollToMap: scrollToMap, updateViewToggle: updateViewToggle,
+    viewMode: function () { return viewMode; }
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

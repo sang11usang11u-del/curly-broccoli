@@ -149,12 +149,15 @@
   .chip[disabled]{opacity:.34;pointer-events:none}
 
   /* ---------- main ---------- */
-  main{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;margin:8px 10px 10px;background:transparent;
-    overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:none}
+  /* 2026-12-30 2차: 좌우 12px 거터를 main의 padding으로 바꿔, 지도 바깥 여백을 잡고 위로 밀어도 페이지가 그대로 스크롤된다(pan-y) */
+  main{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;margin:8px 0 0;padding:0 12px 10px;background:transparent;
+    overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:none;touch-action:pan-y}
   main::-webkit-scrollbar{display:none}
-  .mapsec{flex:0 0 auto;display:flex;flex-direction:column;min-width:0;position:relative}
-  /* 지도 높이 확대(2026-12-30): 36svh(270~420px) → 60svh(480~660px) */
-  .mapbox{position:relative;z-index:0;isolation:isolate;height:60svh;min-height:480px;max-height:660px;background:#dfe9ea;overflow:hidden}
+  .mapsec{flex:0 0 auto;display:flex;flex-direction:column;min-width:0;position:relative;touch-action:pan-y}
+  /* 지도 높이(2026-12-30 2차): 60svh(480~660px) → clamp(320px, 44svh, 430px)
+     작은 폰에서도 지도 아래 ‘목록 보기’ 진입 바와 목록 헤더(큰 화면은 첫 거래처 카드까지)가 첫 화면에 함께 보이게 한다.
+     100svh 기준이라 브라우저 툴바가 접혀도 지도 높이가 흔들리지 않는다. 지도를 꽉 채워 보려면 오른쪽 위 ‘전체화면’. */
+  .mapbox{position:relative;z-index:0;isolation:isolate;height:clamp(320px,44svh,430px);min-height:0;max-height:none;background:#dfe9ea;overflow:hidden}
   /* 전체화면 지도: 화면 전체(100svh)를 덮는 고정 오버레이. 상세 시트(z 21)·스크림(z 20) 아래, 헤더(z 6) 위 */
   .mapbox.full{position:fixed;inset:0;z-index:18;width:auto;height:100vh;height:100svh;min-height:0;max-height:none;border-radius:0;
     box-shadow:0 0 0 2px var(--on-bg)}
@@ -288,10 +291,12 @@
   .lg{flex:0 0 auto;display:flex;align-items:center;gap:4px;font-size:10px;color:var(--ink2)}
   .lg i{width:8px;height:8px;border-radius:2px;background:var(--cc)}
   .lg b{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--ink3);font-weight:500}
+  /* 지도 테두리 안의 띠(제목·범례)는 지도 스크롤에 잡아먹히지 않고 페이지를 스크롤하는 손잡이로 쓴다 */
+  .mapsec .ph,.legend,.lhead,.listsec .ph{touch-action:pan-y}
 
   /* ---------- list ---------- */
   /* 모바일: 지도 아래로 목록이 이어지고 main 스크롤로 내려 본다(카드 내부 스크롤 대신) */
-  .listsec{flex:0 0 auto;min-height:0;display:flex;flex-direction:column;min-width:0}
+  .listsec{flex:0 0 auto;min-height:0;display:flex;flex-direction:column;min-width:0;touch-action:pan-y}
   .lhead{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:7px 12px 6px;background:var(--paper2);
     border-bottom:1px solid var(--line2)}
   .lhead strong{font-size:13px;font-weight:800}
@@ -299,7 +304,7 @@
   .lhead .sbtn{margin-left:auto;border:1px solid var(--line);background:var(--paper2);color:var(--ink2);font:inherit;
     font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:7px;cursor:pointer;white-space:nowrap}
   .cards{flex:0 0 auto;min-height:0;overflow:visible;
-    padding:9px 10px calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;
+    padding:9px 10px calc(78px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;
     background:var(--ice)}
   .card{position:relative;flex:0 0 auto;background:var(--paper2);border:1.5px solid var(--line);border-radius:12px;
     padding:9px 11px 9px 13px;cursor:pointer;overflow:hidden;transition:border-color .12s,transform .08s,box-shadow .12s;
@@ -333,6 +338,38 @@
     font-weight:600;color:var(--gps);background:var(--gps-soft);border-radius:4px;padding:1px 4px;line-height:1.4;white-space:nowrap}
   .more{align-self:center;margin:4px 0 2px;border:1.5px solid var(--line);background:var(--paper2);color:var(--ink2);
     font:inherit;font-size:12px;font-weight:700;padding:8px 18px;border-radius:9px;cursor:pointer}
+
+  /* ---------- 목록 진입 바 · 지도/목록 전환 알약(모바일) ---------- */
+  /* 지도 바로 아래, 목록 헤더 위의 넓은 손잡이 바 — 누르면 목록으로, 밀어 올리면 그대로 스크롤 */
+  .jumpbar{flex:0 0 auto;display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 14px 6px 13px;
+    border:0;border-radius:12px;cursor:pointer;text-align:left;color:#fff;font:inherit;touch-action:pan-y;
+    background:linear-gradient(135deg,#002D6B 0%,#00439A 55%,#165FC0 100%);
+    box-shadow:0 6px 16px rgba(0,45,107,.28),inset 0 1px 0 rgba(255,255,255,.2)}
+  .jumpbar:active{transform:scale(.992)}
+  .jumpbar .jb-arrow{flex:0 0 auto;width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.18);
+    display:flex;align-items:center;justify-content:center;font-size:12px;line-height:1;animation:upnudge 1.5s ease-in-out infinite}
+  .jumpbar .jb-txt{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+  .jumpbar .jb-txt b{font-size:13.5px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+  .jumpbar .jb-txt small{margin-top:2px;font-size:10.5px;font-weight:600;opacity:.88;white-space:nowrap;letter-spacing:-.01em}
+  .jumpbar .jb-go{margin-left:auto;flex:0 0 auto;font-size:20px;line-height:1;opacity:.8}
+  @keyframes upnudge{0%,100%{transform:translateY(1.5px)}50%{transform:translateY(-1.5px)}}
+  @media (prefers-reduced-motion: reduce){ .jumpbar .jb-arrow{animation:none} }
+  /* 화면 맨 아래 오른쪽 알약 버튼 — 지도 위에선 ‘📋 목록 N곳’, 목록에 들어가면 ‘🗺️ 지도 보기’로 바뀐다.
+     오른쪽에 두어 첫 화면의 첫 거래처 상호(왼쪽 정렬)를 가리지 않게 한다. */
+  .viewfab{display:none;position:fixed;right:14px;bottom:calc(10px + env(safe-area-inset-bottom));
+    z-index:17;align-items:center;justify-content:center;gap:6px;height:44px;padding:0 18px 0 15px;border-radius:999px;
+    border:1.5px solid rgba(255,255,255,.55);cursor:pointer;white-space:nowrap;font:inherit;font-size:14px;font-weight:800;letter-spacing:-.02em;
+    color:#fff;background:linear-gradient(135deg,#002D6B 0%,#00439A 55%,#165FC0 100%);
+    box-shadow:0 8px 22px rgba(0,45,107,.42),0 2px 6px rgba(0,0,0,.18);transition:background .18s,color .18s,border-color .18s}
+  .viewfab .vf-ico{font-size:15px;line-height:1}
+  .viewfab:active{transform:scale(.96)}
+  .viewfab.to-map{background:var(--paper2);color:var(--ink);border-color:var(--line);box-shadow:0 8px 22px rgba(20,30,50,.24),0 2px 6px rgba(0,0,0,.12)}
+  @media (max-width:899px){
+    body.tab-map:not(.mapfull) .viewfab{display:inline-flex}
+  }
+  @media (min-width:900px){
+    .jumpbar,.viewfab{display:none!important}
+  }
 
   /* ---------- sort menu ---------- */
   .sortwrap{position:relative;margin-left:auto;flex:0 0 auto}
@@ -487,7 +524,7 @@
     .tab{flex:0 0 auto;padding:8px 20px}
     .filters{margin:8px 16px 0}
     .frow{padding:8px 14px}
-    main{flex-direction:row;gap:10px;margin:10px 16px 14px;overflow:visible}
+    main{flex-direction:row;gap:10px;margin:10px 16px 14px;padding:0;overflow:visible}
     body.mapfull main{overflow:visible}
     .mapsec{flex:1 1 auto;min-width:0}
     .mapbox{height:auto;flex:1 1 auto;min-height:0;max-height:none}
@@ -519,8 +556,10 @@
   @media (min-width: 1400px){
     .listsec{flex:0 0 448px}
   }
-  @media (max-height: 700px) and (max-width: 899px){
-    .mapbox{min-height:420px}
+  /* 아주 낮은 화면(높이 640px 이하)에서도 지도·진입 바가 함께 보이도록 지도 높이만 조금 낮춘다 */
+  @media (max-height: 640px) and (max-width: 899px){
+    .mapbox{height:clamp(260px,42svh,320px)}
+    .jumpbar .jb-txt small{display:none}
   }
 </style>
 </head>
@@ -582,7 +621,13 @@
     <div class="legend" id="legend"></div>
   </section>
 
-  <section class="listsec part" aria-label="거래처 목록">
+  <button class="jumpbar" id="listJump" type="button" aria-controls="listSec" aria-label="거래처 목록으로 이동">
+    <span class="jb-arrow" aria-hidden="true">▲</span>
+    <span class="jb-txt"><b>목록 <span id="jumpN">698</span>곳 보기</b><small>누르거나 여기를 위로 밀어 올리세요</small></span>
+    <span class="jb-go" aria-hidden="true">›</span>
+  </button>
+
+  <section class="listsec part" id="listSec" aria-label="거래처 목록">
     <div class="ph"><span class="pt">목록</span><b>동림주류 거래처</b><i class="mono">LIST</i></div>
     <div class="lhead">
       <strong><span id="lcount">698</span>곳</strong>
@@ -628,6 +673,9 @@
   <div class="grab"><i></i></div>
   <div class="sheet-body" id="sheetBody"></div>
 </aside>
+<button class="viewfab" id="viewFab" type="button" data-mode="list" aria-label="거래처 목록으로 이동">
+  <span class="vf-ico" id="viewFabIco" aria-hidden="true">📋</span><span id="viewFabTxt">목록 698곳</span>
+</button>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
