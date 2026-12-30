@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta property="og:type" content="website">
 <meta property="og:title" content="동림주류 거래처 관리 지도">
-<meta property="og:description" content="거래처 694곳 지도 · 담당자별 현황 · 내 위치 가까운 순 · 네이버·카카오·구글 길안내">
+<meta property="og:description" content="거래처 694곳 일반·위성 지도 · 담당자별 현황 · 내 위치 가까운 순 · 카카오·네이버·구글 길안내">
 <meta property="og:image" content="https://sang11usang11u-del.github.io/curly-broccoli/og_truck.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -16,6 +16,9 @@
 <meta property="og:url" content="https://sang11usang11u-del.github.io/curly-broccoli/">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🗺️</text></svg>">
 <meta name="theme-color" content="#00439A">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
 <title>동림주류 거래처 관리 지도</title>
 <style>
   :root{
@@ -148,31 +151,46 @@
   /* ---------- main ---------- */
   main{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;margin:8px 10px 10px;background:transparent}
   .mapsec{flex:0 0 auto;display:flex;flex-direction:column;min-width:0;position:relative}
-  .mapbox{position:relative;height:29svh;min-height:200px;max-height:360px;background:var(--sea);overflow:hidden;
-    touch-action:none;cursor:grab}
-  .mapbox.drag{cursor:grabbing}
-  .mapbox svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-  .mapbox canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-  #world path{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke;stroke-linejoin:round}
-  #world path.busan{fill:var(--land);stroke:var(--lnmap)}
-  #world path.gyeongnam{fill:var(--land2);stroke:var(--lnmap)}
-  #world path.other{fill:var(--land3);stroke:var(--line2);opacity:.92}
-  .mapctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;z-index:2}
-  .mapctl button{width:34px;height:34px;border-radius:10px;border:1.5px solid var(--line);background:var(--paper2);
-    color:var(--ink);font-size:17px;line-height:1;cursor:pointer;box-shadow:0 3px 10px rgba(20,26,30,.1);
+  .mapbox{position:relative;z-index:0;isolation:isolate;height:36svh;min-height:270px;max-height:420px;background:#dfe9ea;overflow:hidden}
+  #map{position:absolute;inset:0;z-index:0;background:#dfe9ea}
+  .map-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:14px;z-index:1500;
+    font-size:13px;font-weight:700;color:var(--ink2);background:linear-gradient(135deg,#e3ecfa,#d3e1f3)}
+  .map-loading[hidden]{display:none}
+  /* Leaflet 조정 (OpenStreetMap + Esri 위성) */
+  .leaflet-container{font-family:inherit;background:#dfe9ea;font-size:12px}
+  .leaflet-control-attribution{font-size:9.5px;line-height:1.35;background:rgba(255,255,255,.86);color:var(--ink2);
+    padding:1px 6px;border-radius:0 8px 0 0;max-width:calc(100% - 104px);white-space:normal}
+  .leaflet-control-attribution a{color:var(--accent);text-decoration:none;font-weight:600}
+  .kpin-icon{background:transparent;border:0}
+  .cluster-wrap{background:transparent;border:0}
+  .cluster-in{display:flex;align-items:center;justify-content:center;border-radius:50%;
+    background:linear-gradient(135deg,#002D6B 0%,#00439A 55%,#165FC0 100%);color:#fff;font-weight:800;font-size:15px;
+    border:3px solid rgba(255,255,255,.92);box-shadow:0 4px 12px rgba(0,30,77,.38);
+    font-family:'JetBrains Mono',ui-monospace,monospace}
+  .me-tip{background:var(--gps);color:#fff;border:0;font-weight:800;font-size:11.5px;padding:2px 8px;border-radius:999px;box-shadow:0 3px 10px rgba(11,99,196,.4)}
+  .me-tip::before{display:none}
+  .mapctl{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;z-index:1000}
+  .mapctl button{width:38px;height:38px;border-radius:10px;border:1.5px solid var(--line);background:var(--paper2);
+    color:var(--ink);font-size:19px;line-height:1;cursor:pointer;box-shadow:0 3px 10px rgba(20,26,30,.14);
     display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace}
   .mapctl button:active{transform:scale(.95)}
-  .mapctl button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .mapctl button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .mapctl button.ongps{background:var(--gps);border-color:var(--gps);color:#fff;box-shadow:0 4px 12px rgba(11,99,196,.4)}
   .mapctl button.busy svg{animation:spin 1s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
-  .mleft{position:absolute;left:8px;top:8px;display:flex;flex-direction:column;align-items:flex-start;gap:5px;max-width:calc(100% - 62px);z-index:2}
+  .typebtn{position:absolute;right:10px;bottom:10px;z-index:1000;height:38px;padding:0 12px;border-radius:10px;
+    border:1.5px solid var(--line);background:var(--paper2);color:var(--ink);font:inherit;font-size:12.5px;font-weight:800;
+    display:inline-flex;align-items:center;gap:5px;cursor:pointer;box-shadow:0 3px 10px rgba(20,26,30,.16);white-space:nowrap}
+  .typebtn .ico{font-size:14px;line-height:1}
+  .typebtn.sat{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg)}
+  .typebtn:active{transform:scale(.97)}
+  .mleft{position:absolute;left:8px;top:8px;display:flex;flex-direction:column;align-items:flex-start;gap:5px;max-width:calc(100% - 66px);z-index:1000}
   .area-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;background:color-mix(in srgb,var(--paper2) 94%,transparent);
-    border:1.5px solid var(--line);border-radius:8px;padding:3px 8px 3px 7px;box-shadow:0 2px 8px rgba(20,26,30,.1);
-    font-size:10.5px;line-height:1.3;overflow:hidden;white-space:nowrap}
+    border:1.5px solid var(--line);border-radius:8px;padding:4px 9px 4px 8px;box-shadow:0 2px 8px rgba(20,26,30,.12);
+    font:inherit;font-size:11px;line-height:1.3;overflow:hidden;white-space:nowrap;cursor:pointer;color:var(--ink)}
   .area-badge .ab-i{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 18%,transparent)}
   .area-badge b{font-weight:800;color:var(--ink);letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis}
-  .area-badge i{font-style:normal;color:var(--ink3);font-size:9.5px;flex:0 0 auto}
+  .area-badge i{font-style:normal;color:var(--ink3);font-size:10px;flex:0 0 auto}
   .loc-chip{display:inline-flex;align-items:center;gap:4px;background:var(--gps);color:#fff;border:0;border-radius:8px;
     padding:3px 5px 3px 8px;font:inherit;font-size:10.5px;font-weight:800;line-height:1.3;box-shadow:0 3px 10px rgba(11,99,196,.32);
     max-width:100%;white-space:nowrap;overflow:hidden}
@@ -180,21 +198,15 @@
   .loc-chip .x{flex:0 0 auto;border:0;background:rgba(255,255,255,.22);color:#fff;width:15px;height:15px;border-radius:50%;
     font-size:9px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;margin-left:1px}
   .loc-chip[hidden]{display:none}
-  .scale{position:absolute;left:10px;bottom:9px;display:flex;flex-direction:column;gap:2px;z-index:2;color:var(--ink2);
-    font-family:'JetBrains Mono',monospace;font-size:9.5px;pointer-events:none}
-  .scale i{display:block;height:5px;border:1.5px solid var(--ink3);border-top:0;width:64px}
-  .north{position:absolute;right:12px;bottom:12px;z-index:2;color:var(--ink3);font-family:'JetBrains Mono',monospace;
-    font-size:9px;display:flex;flex-direction:column;align-items:center;gap:1px;pointer-events:none}
-  .north svg{width:11px;height:16px;fill:var(--ink3)}
-  .mapmsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;background:var(--paper2);
-    border:1.5px solid var(--line);color:var(--ink2);font-size:12px;padding:8px 12px;border-radius:9px;display:none;text-align:center}
+  .mapmsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1200;background:var(--paper2);
+    border:1.5px solid var(--line);color:var(--ink2);font-size:12px;padding:8px 12px;border-radius:9px;display:none;text-align:center;max-width:82%}
   /* ---------- 경로(길 안내) ---------- */
-  .routebar{position:absolute;left:8px;right:8px;top:8px;z-index:3;display:none;
+  .routebar{position:absolute;left:8px;right:8px;top:8px;z-index:1000;display:none;
     background:color-mix(in srgb,var(--paper2) 97%,transparent);border:1.5px solid color-mix(in srgb,var(--blue) 40%,var(--line));
     border-radius:12px;box-shadow:0 6px 18px rgba(20,30,50,.18);padding:7px 9px 8px}
   .mapbox.routing .routebar{display:block}
   .mapbox.routing .mleft{display:none}
-  .mapbox.routing .mapctl{top:84px}
+  .mapbox.routing .mapctl{top:92px}
   .rb-main{display:flex;align-items:center;gap:6px;min-width:0}
   .rb-main .rb-ico{flex:0 0 auto;font-size:13px;line-height:1}
   .rb-main b{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;color:var(--blue);letter-spacing:-.02em;white-space:nowrap}
@@ -219,17 +231,33 @@
   .nav-h{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:.06em;color:var(--ink3);font-weight:800;margin-bottom:7px}
   .nav-h::after{content:'';flex:1 1 auto;height:1px;background:var(--line2)}
   .navbtn{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;text-decoration:none;
-    border:1px solid var(--line);background:var(--paper3);color:var(--ink);font:inherit;font-size:12px;font-weight:800;
-    padding:9px 8px;border-radius:9px;cursor:pointer;white-space:nowrap;line-height:1.25}
+    border:1px solid var(--line);background:var(--paper3);color:var(--ink);font:inherit;font-size:12.5px;font-weight:800;
+    padding:10px 8px;border-radius:9px;cursor:pointer;white-space:nowrap;line-height:1.25}
   .navbtn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .navbtn.go{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg);font-size:13px;padding:11px 8px;
     box-shadow:0 4px 14px rgba(0,67,154,.3)}
   .navbtn:active{transform:scale(.99)}
   .navrow{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
-  .navrow .navbtn{font-size:11.5px;padding:8px 3px}
+  .navrow .navbtn{font-size:12px;padding:9px 3px}
   .navbtns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
   .navnote{margin:7px 0 0;font-size:10px;color:var(--ink3);line-height:1.55}
   .navnote b{color:var(--ink2)}
+  /* 상세 시트: 지도 앱 바로 열기 · 전화 · 복사 */
+  .openmap{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:11px}
+  .omap{display:flex;align-items:center;justify-content:center;gap:4px;text-decoration:none;border:1.5px solid var(--line);
+    border-radius:10px;min-height:42px;padding:8px 4px;font:inherit;font-size:12.5px;font-weight:800;white-space:nowrap;line-height:1.2}
+  .omap.kakao{background:#FEE500;border-color:#E3CB00;color:#191600}
+  .omap.naver{background:#03C75A;border-color:#02A94C;color:#FFFFFF}
+  .omap.google{background:var(--paper2);border-color:var(--line);color:var(--ink)}
+  .omap:active{transform:scale(.98)}
+  .staffbadge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 4px;border-radius:5px;
+    background:var(--cc);color:#fff;font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:700;line-height:1;margin-right:5px;vertical-align:-3px}
+  .actrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+  .actbtn{display:flex;align-items:center;justify-content:center;gap:5px;min-height:42px;border:1.5px solid var(--line);border-radius:10px;
+    background:var(--paper2);color:var(--ink);font:inherit;font-size:12.5px;font-weight:800;text-decoration:none;cursor:pointer;padding:6px 4px;line-height:1.25}
+  .actbtn.call{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg)}
+  .actbtn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .actbtn small{font-weight:700;font-size:11.5px;opacity:.92}
   .legend{flex:0 0 auto;display:flex;gap:9px;overflow-x:auto;padding:6px 11px;background:var(--paper2);
     border-top:1px solid var(--line2);
     scrollbar-width:none;min-width:0;
@@ -368,10 +396,9 @@
   .badge.dm{color:var(--warn);background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
   .badge.old{color:var(--bad);background:var(--bad-soft);border-color:color-mix(in srgb,var(--bad) 30%,transparent)}
   .badge.no{color:var(--ink3);border-color:var(--line)}
-  #gmapFrame{width:100%;height:210px;border:1.5px solid var(--line);border-radius:12px;display:block;margin:11px 0 2px;background:var(--paper3)}
   .mapnote{margin:5px 0 0;font-size:10.5px;color:var(--ink3);line-height:1.45}
-  .facts{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;margin:13px 0 0;font-size:12.5px}
-  .facts dt{color:var(--ink3);font-size:11.5px;padding-top:1px;white-space:nowrap}
+  .facts{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;margin:13px 0 0;font-size:13px}
+  .facts dt{color:var(--ink3);font-size:12px;padding-top:1px;white-space:nowrap}
   .facts dd{margin:0;color:var(--ink);word-break:break-all}
   .facts dd .mono{font-size:12px}
   .facts dd a{color:inherit;text-decoration:none;border-bottom:1px dashed var(--line)}
@@ -383,7 +410,7 @@
   .facts dd{user-select:text;-webkit-user-select:text}
   .links{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
   .lnk{display:inline-flex;align-items:center;gap:5px;text-decoration:none;border:1px solid var(--line);background:var(--paper3);
-    color:var(--ink);font:inherit;font-size:12px;font-weight:700;padding:7px 11px;border-radius:9px;cursor:pointer}
+    color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;padding:8px 11px;border-radius:9px;cursor:pointer}
   .lnk.primary{background:var(--on-bg);border-color:var(--on-bg);color:var(--on-fg)}
   .lnk svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .memo-wrap{margin-top:15px;border-top:1px solid var(--line2);padding-top:12px}
@@ -458,8 +485,9 @@
     .picker{left:auto;right:0;top:0;bottom:0;width:400px;max-height:none;border-radius:16px 0 0 16px;
       transform:translateX(101%);border-top:0;border-left:1.5px solid var(--line)}
     .picker.on{transform:none}
-    .mleft{max-width:calc(100% - 66px)}
-    .area-badge{font-size:11.5px;padding:4px 10px}
+    .mleft{max-width:calc(100% - 70px)}
+    .area-badge{font-size:12px;padding:4px 10px}
+    .mapbox{height:auto}
   }
   @media (max-width: 380px){
     header.hd{padding-left:11px;padding-right:11px}
@@ -467,6 +495,9 @@
   }
   @media (min-width: 1400px){
     .listsec{flex:0 0 448px}
+  }
+  @media (max-height: 700px){
+    .mapbox{min-height:230px}
   }
 </style>
 </head>
@@ -479,7 +510,7 @@
   </div>
   <label class="search" id="searchBox">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.2"></circle><path d="M20.2 20.2 16 16"></path></svg>
-    <input id="q" type="search" inputmode="search" placeholder="상호·대표자·동네(상남동)·주소 검색" autocomplete="off" enterkeyhint="search" aria-label="거래처 검색">
+    <input id="q" type="search" inputmode="search" placeholder="상호·주소·담당자 검색" autocomplete="off" enterkeyhint="search" aria-label="거래처 검색">
     <button class="qclear" id="qClear" type="button" aria-label="검색어 지우기">✕</button>
   </label>
 </header>
@@ -498,10 +529,10 @@
   <section class="mapsec part" aria-label="거래처 지도">
     <div class="ph"><span class="pt">지도</span><b>부산·경남 거래처 분포</b><i class="mono">MAP</i></div>
     <div class="mapbox" id="mapbox">
-      <svg id="basemap" aria-hidden="true" preserveAspectRatio="none"><g id="world"></g></svg>
-      <canvas id="pins"></canvas>
+      <div id="map" aria-label="동림주류 거래처 지도"></div>
+      <div class="map-loading" id="mapLoading">지도를 불러오는 중…</div>
       <div class="mleft">
-        <div class="area-badge" id="areaBadge" title="지금 보고 있는 지역"><span class="ab-i"></span><b id="abMain">부산·경남 전체</b><i id="abSub"></i></div>
+        <button class="area-badge" id="areaBadge" type="button" title="지금 보고 있는 지역 · 누르면 동네 기준점을 고를 수 있어요"><span class="ab-i"></span><b id="abMain">부산·경남</b><i id="abSub">전체 보기</i></button>
         <div class="loc-chip" id="locChip" hidden><span id="locChipTxt">내 위치</span><button class="x" id="locChipX" type="button" aria-label="내 위치 표시 끄기">✕</button></div>
       </div>
       <div class="routebar" id="routebar">
@@ -513,12 +544,11 @@
         <button id="zgps" type="button" aria-label="내 위치(GPS)" title="내 위치">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"></circle><path d="M12 2.6v3.2M12 18.2v3.2M2.6 12h3.2M18.2 12h3.2"></path></svg>
         </button>
-        <button id="zin" type="button" aria-label="확대">+</button>
-        <button id="zout" type="button" aria-label="축소">−</button>
-        <button id="zreset" type="button" aria-label="전체 보기" style="font-size:13px">⌂</button>
+        <button id="zin" type="button" aria-label="확대" title="확대">+</button>
+        <button id="zout" type="button" aria-label="축소" title="축소">−</button>
+        <button id="zreset" type="button" aria-label="전체 보기" title="전체 보기" style="font-size:16px">⌂</button>
       </div>
-      <div class="scale" id="scale"><i></i><span id="scaleTxt">10km</span></div>
-      <div class="north" aria-hidden="true"><svg viewBox="0 0 12 18"><path d="M6 0 11 17 6 13 1 17z"></path></svg><span>N</span></div>
+      <button class="typebtn" id="ztype" type="button" aria-label="위성 지도로 보기" title="일반/위성 지도 전환"><span class="ico" aria-hidden="true">🛰</span><span id="ztypeTxt">위성</span></button>
       <div class="mapmsg" id="mapmsg"></div>
     </div>
     <div class="legend" id="legend"></div>
@@ -571,6 +601,8 @@
   <div class="sheet-body" id="sheetBody"></div>
 </aside>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="geo.js"></script>
 <script src="dongs.js"></script>
 <script src="data.js"></script>

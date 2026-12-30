@@ -1,7 +1,9 @@
-/* 동림주류 거래처 관리 지도 — app logic */
+/* 동림주류 거래처 관리 지도 — app logic
+   지도: Leaflet 1.9.4 + OpenStreetMap 타일(maxZoom 19) + leaflet.markercluster + Esri 위성 (무료·키 없음)
+   데이터: data.js (window.CLIENTS), dongs.js (window.DONGS), geo.js (window.GEO) */
 (function () {
   'use strict';
-  var D = window.CLIENTS, G = window.GEO;
+  var D = window.CLIENTS, G = window.GEO || { feats: [] };
   var ITEMS = D.items;
   var EMPS = D.employees;
   /* 사원 코드 표시 — 엑셀 원본 코드(A~Z) 대신 기존 순서 그대로 아라비아 숫자(1~12)로 쓴다.
@@ -18,16 +20,21 @@
   var TODAY = D.generated || '2026-12-17';
   var DEC_START = '2026-12-01';
 
-  var B = { lon0: 127.52, lon1: 129.43, lat0: 34.62, lat1: 35.96 };
-  function merc(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI; }
-  function WX(lng) { return lng; }
-  function WY(lat) { return -merc(lat); }
-  function latOf(cy) { return (2 * Math.atan(Math.exp(-cy * Math.PI / 180)) - Math.PI / 2) * 180 / Math.PI; }
+  /* 지도 설정 — 부산·경남 신규 업장 지도와 같은 무료 지도 구조 */
+  var OSM_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+  var OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+  var BACKUP_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+  var BACKUP_ATTR = OSM_ATTR + ' &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+  var SAT_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+  var SAT_ATTR = 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+  var REFERRER = 'strict-origin-when-cross-origin';
+  var MAX_ZOOM = 19;
+  var CENTER = [35.16, 128.55];
 
+  /* ---------------- elements ---------------- */
   var box = document.getElementById('mapbox');
-  var cv = document.getElementById('pins');
-  var ctx = cv.getContext('2d');
-  var world = document.getElementById('world');
+  var mapEl = document.getElementById('map');
+  var mapLoading = document.getElementById('mapLoading');
   var cardsEl = document.getElementById('cards');
   var sheet = document.getElementById('sheet');
   var sheetBody = document.getElementById('sheetBody');
@@ -35,10 +42,8 @@
   var qEl = document.getElementById('q');
 
   var state = { tab: 'map', staff: '전체', region: '전체', q: '', sel: null, sort: 'recent' };
-  var view = { k: 1, cx: (B.lon0 + B.lon1) / 2, cy: (WY(B.lat0) + WY(B.lat1)) / 2 };
-  var W = 0, H = 0, s0 = 1, dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   var C = { emp: {}, byId: {} };
-  var hits = [], raf = 0, LIST = [], shown = 0;
+  var LIST = [], shown = 0;
 
   ITEMS.forEach(function (it) { C.byId[it.id] = it; });
 
@@ -49,7 +54,7 @@
   ITEMS.forEach(function (it) { it.dong = DASSIGN[it.id] || ''; });
 
   /* ---------------- 거리 · 기준점 ---------------- */
-  var REF = null;               // { lat,lng,acc,kind:'gps'|'dong',label,sub }
+  var REF = null;               // { lat,lng,acc,kind:'gps'|'dong',label }
   function haversine(aLat, aLng, bLat, bLng) {
     var R = 6371008.8, rad = Math.PI / 180;
     var dLat = (bLat - aLat) * rad, dLng = (bLng - aLng) * rad;
@@ -85,6 +90,16 @@
     if (min < 60) return '약 ' + min + '분';
     var h = Math.floor(min / 60), m = min % 60;
     return '약 ' + h + '시간' + (m ? ' ' + m + '분' : '');
+  }
+  /* 외부 지도 앱에서 위치 바로 열기 */
+  function placeUrls(it) {
+    var lat = it.lat.toFixed(6), lng = it.lng.toFixed(6), nm = encodeURIComponent(it.name || '');
+    var q = encodeURIComponent(((it.name || '') + ' ' + (tidyAddr(it.addr1 || it.addr) || '')).trim());
+    return {
+      kakao: 'https://map.kakao.com/link/map/' + nm + ',' + lat + ',' + lng,
+      naver: 'https://m.map.naver.com/search2/search.naver?query=' + q,
+      google: 'https://www.google.com/maps/search/?api=1&query=' + lat + ',' + lng
+    };
   }
   /* 외부 내비 길찾기 주소 (도착지 자동 지정) */
   function navUrls(it) {
@@ -195,540 +210,274 @@
     var cs = getComputedStyle(document.documentElement);
     function g(n) { return cs.getPropertyValue(n).trim(); }
     C.ink = g('--ink'); C.ink2 = g('--ink2'); C.ink3 = g('--ink3'); C.line = g('--line');
-    C.paper = g('--paper2'); C.accent = g('--accent'); C.sea = g('--sea'); C.gps = g('--gps') || '#1c6eb4';
+    C.paper = g('--paper2'); C.accent = g('--accent'); C.gps = g('--gps') || '#0B63C4';
     C.emp = {};
-    EMPS.forEach(function (e) { C.emp[e.s] = g('--e-' + e.s) || '#8b949b'; });
+    EMPS.forEach(function (e) { C.emp[e.s] = g('--e-' + e.s) || '#767f87'; });
   }
-
-  /* ---------------- basemap ---------------- */
-  var NS = 'http://www.w3.org/2000/svg';
-  function buildBase() {
-    var frag = document.createDocumentFragment();
-    G.feats.forEach(function (f) {
-      var d = '';
-      f.r.forEach(function (r) {
-        d += 'M';
-        for (var i = 0; i < r.length; i++) d += (i ? 'L' : '') + r[i][0].toFixed(5) + ' ' + WY(r[i][1]).toFixed(5);
-        d += 'Z';
-      });
-      var p = document.createElementNS(NS, 'path');
-      p.setAttribute('d', d);
-      p.setAttribute('class', f.p === '부산' ? 'busan' : f.p === '경남' ? 'gyeongnam' : 'other');
-      frag.appendChild(p);
-    });
-    world.appendChild(frag);
-  }
-
-  /* ---------------- view ---------------- */
-  function measure() {
-    W = box.clientWidth || 320; H = box.clientHeight || 240;
-    s0 = Math.min(W / (B.lon1 - B.lon0), H / (WY(B.lat0) - WY(B.lat1))) * 0.95;
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  }
-  function applyView() {
-    var s = s0 * view.k;
-    var halfW = W / (2 * s), halfH = H / (2 * s);
-    document.getElementById('basemap').setAttribute('viewBox',
-      (view.cx - halfW).toFixed(6) + ' ' + (view.cy - halfH).toFixed(6) + ' ' + (2 * halfW).toFixed(6) + ' ' + (2 * halfH).toFixed(6));
-  }
-  function clampView() {
-    var s = s0 * view.k;
-    var halfW = W / (2 * s), halfH = H / (2 * s);
-    var cxm = (B.lon0 + B.lon1) / 2, cym = (WY(B.lat0) + WY(B.lat1)) / 2;
-    var bw = (B.lon1 - B.lon0) / 2, bh = (WY(B.lat0) - WY(B.lat1)) / 2;
-    var mx = Math.max(0, bw - halfW * 0.92), my = Math.max(0, bh - halfH * 0.92);
-    view.cx = Math.min(cxm + mx, Math.max(cxm - mx, view.cx));
-    view.cy = Math.min(cym + my, Math.max(cym - my, view.cy));
-  }
-  function render() {
-    if (raf) return;
-    raf = requestAnimationFrame(function () {
-      raf = 0;
-      if (!isFinite(view.k)) view.k = 1;
-      if (view.k < 1) view.k = 1;
-      if (view.k > 30) view.k = 30;
-      clampView(); applyView(); draw();
-    });
-  }
-
-  /* ---------------- drawing ---------------- */
-  var ROADS = [
-    [[129.04, 35.16], [129.05, 35.28], [129.12, 35.4], [129.22, 35.5]],
-    [[129.05, 35.16], [128.96, 35.21], [128.88, 35.24], [128.72, 35.22], [128.63, 35.19], [128.56, 35.15], [128.47, 35.0], [128.42, 34.9]],
-    [[128.66, 35.22], [128.45, 35.24], [128.28, 35.22], [128.13, 35.2], [128.05, 35.05], [128.05, 34.95], [128.28, 34.9], [128.4, 34.87]],
-    [[128.88, 35.25], [128.78, 35.38], [128.75, 35.49], [128.66, 35.6]],
-    [[129.05, 35.2], [128.9, 35.13], [128.78, 35.13], [128.7, 35.05], [128.62, 34.9]],
-    [[129.04, 35.28], [128.95, 35.32], [128.88, 35.25]],
-    [[128.6, 35.2], [128.52, 35.32], [128.5, 35.5], [128.42, 35.68]],
-    [[128.13, 35.2], [128.02, 35.33], [127.92, 35.48], [127.9, 35.7]]
-  ];
-
-  function roundRect(x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  }
-
-  function drawGrid(s) {
-    var step = view.k < 1.6 ? 0.2 : view.k < 3 ? 0.1 : view.k < 7 ? 0.05 : view.k < 16 ? 0.02 : 0.01;
-    var lonA = view.cx - (W / 2) / s, lonB = view.cx + (W / 2) / s;
-    var latA = latOf(view.cy + (H / 2) / s), latB = latOf(view.cy - (H / 2) / s);
-    ctx.save();
-    ctx.strokeStyle = C.line; ctx.globalAlpha = 0.4; ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (var ln = Math.ceil(lonA / step) * step; ln < lonB; ln += step) {
-      var x = Math.round(W / 2 + (WX(ln) - view.cx) * s) + 0.5;
-      ctx.moveTo(x, 0); ctx.lineTo(x, H);
-    }
-    for (var la = Math.ceil(latA / step) * step; la < latB; la += step) {
-      var y = Math.round(H / 2 + (WY(la) - view.cy) * s) + 0.5;
-      ctx.moveTo(0, y); ctx.lineTo(W, y);
-    }
-    ctx.stroke(); ctx.restore();
-  }
-
-  function drawRoads(s) {
-    ctx.save();
-    ctx.strokeStyle = C.ink3; ctx.globalAlpha = 0.3; ctx.lineWidth = 2.2;
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ROADS.forEach(function (pts) {
-      var p = pts.map(function (q) { return [W / 2 + (WX(q[0]) - view.cx) * s, H / 2 + (WY(q[1]) - view.cy) * s]; });
-      ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
-      for (var i = 1; i < p.length - 1; i++) {
-        var mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2;
-        ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
-      }
-      ctx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
-      ctx.stroke();
-    });
-    ctx.restore();
-  }
-
-  function haloText(txt, x, y, font, fill, alpha) {
-    ctx.save();
-    ctx.font = font; ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3.4; ctx.strokeStyle = C.paper; ctx.globalAlpha = 0.88 * (alpha == null ? 1 : alpha);
-    ctx.strokeText(txt, x, y);
-    ctx.globalAlpha = (alpha == null ? 1 : alpha); ctx.fillStyle = fill; ctx.fillText(txt, x, y);
-    ctx.restore();
-  }
-
-  /* --- 라벨 충돌 배치기 --- */
-  var AVOID = [];
-  function overlayRects() {
-    var br = box.getBoundingClientRect(), out = [];
-    ['.mleft', '.mapctl'].forEach(function (sel) {
-      var el = document.querySelector(sel);
-      if (!el) return;
-      var r = el.getBoundingClientRect();
-      if (!r.width || r.bottom < br.top || r.top > br.bottom) return;
-      out.push({ x0: r.left - br.left - 3, y0: r.top - br.top - 3, x1: r.right - br.left + 3, y1: r.bottom - br.top + 3 });
-    });
-    return out;
-  }
-  function Place(keep) { this.items = []; if (keep) this.items = keep; }
-  Place.prototype.free = function (x, y, w, h, bubbles) {
-    var p = 3;
-    if (x - w / 2 < p || x + w / 2 > W - p || y - h / 2 < p || y + h / 2 > H - p) return false;
-    for (var a = 0; a < AVOID.length; a++) {
-      var r = AVOID[a];
-      if (x + w / 2 > r.x0 && x - w / 2 < r.x1 && y + h / 2 > r.y0 && y - h / 2 < r.y1) return false;
-    }
-    for (var i = 0; i < this.items.length; i++) {
-      var q = this.items[i];
-      if (Math.abs(q.x - x) < (q.w + w) / 2 + 4 && Math.abs(q.y - y) < (q.h + h) / 2 + 2.5) return false;
-    }
-    if (bubbles) for (var j = 0; j < bubbles.length; j++) {
-      var b = bubbles[j];
-      if (Math.hypot(b.x - x, b.y - y) < b.r + h * 0.72 + 2) return false;
-    }
-    return true;
+  var FALLBACK_COL = {
+    '1': '#d33f3f', '2': '#e07a1f', '3': '#c2a01a', '4': '#7ba428', '5': '#2f9e57', '6': '#12a08f',
+    '7': '#2b82c9', '8': '#5a5ed0', '9': '#8f4bc4', '10': '#cf3f9c', '11': '#a05a3a', '12': '#767f87'
   };
-  Place.prototype.take = function (x, y, w, h, txt) { this.items.push({ x: x, y: y, w: w, h: h, t: txt || '' }); };
-  Place.prototype.sameNear = function (txt, x, y) {
-    for (var i = 0; i < this.items.length; i++) {
-      var q = this.items[i];
-      if (q.t === txt && Math.abs(q.x - x) < 90 && Math.abs(q.y - y) < 70) return true;
-    }
-    return false;
+  function empColor(s) { return C.emp[s] || FALLBACK_COL[s] || '#767f87'; }
+
+  /* ---------------- 지도 (Leaflet + OSM + Esri 위성) ---------------- */
+  var km = {
+    ready: false, map: null, clusterer: null, markers: [], byId: {},
+    baseLayer: null, satLayer: null, mode: 'normal',
+    tileErrors: 0, backupUsed: false, tileTid: 0,
+    iconBase: {}, iconSel: {}, selId: null,
+    refMarker: null, refCircle: null, routeLayers: []
   };
 
-  function labelBox(txt, size, weight, opts) {
-    opts = opts || {};
-    var font = (weight || 800) + ' ' + size.toFixed(1) + 'px Pretendard, sans-serif';
-    ctx.save(); ctx.font = font;
-    var tw = ctx.measureText(txt).width;
-    var w = tw + (opts.padX == null ? 2 : opts.padX), h = size * 1.25;
-    ctx.restore();
-    return { font: font, tw: tw, w: w, h: h };
+  function pinDataUri(color, label, sel) {
+    var txt = String(label);
+    var fs = txt.length > 1 ? 12.5 : 15;
+    var ring = sel ? '<circle cx="18" cy="17" r="16" fill="none" stroke="#002D6B" stroke-width="2.4" stroke-dasharray="4 3"/>' : '';
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="46" viewBox="0 0 36 46">' + ring +
+      '<path d="M18 2C9.7 2 3 8.7 3 17c0 11.2 15 26.5 15 26.5S33 28.2 33 17C33 8.7 26.3 2 18 2z" fill="' + color +
+      '" stroke="#ffffff" stroke-width="' + (sel ? 3 : 2.4) + '"/>' +
+      '<text x="18" y="' + (17 + fs * 0.36).toFixed(1) + '" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="' + fs +
+      '" font-weight="800" fill="#ffffff">' + txt + '</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  function iconFor(it, sel) {
+    var cache = sel ? km.iconSel : km.iconBase;
+    var key = it.s;
+    if (cache[key]) return cache[key];
+    var ic = L.icon({
+      iconUrl: pinDataUri(empColor(it.s), it.s, sel),
+      iconSize: sel ? [44, 56] : [36, 46],
+      iconAnchor: sel ? [22, 54] : [18, 44],
+      className: 'kpin-icon'
+    });
+    cache[key] = ic;
+    return ic;
   }
 
-  /* 시·군 / 구·시 / 읍·면·동을 줌에 따라 단계적으로 그린다 */
-  var geoPlace = null;
-  function drawGeoLabels(s, bubbles) {
-    var k = view.k;
-    var place = new Place();
-    geoPlace = place;
-
-    // 줌이 높을 수록 세부 이름을 먼저 배치(우선권)
-    var cityFade = k <= 2.6 ? 1 : Math.max(0, 1 - (k - 2.6) / 1.5);
-    var sggAlpha = Math.min(1, Math.max(0, (k - 1.35) / 0.5));
-    var dongAlpha = Math.min(1, Math.max(0, (k - 2.15) / 0.55));
-
-    var tiers = [];
-    if (cityFade > 0.02) tiers.push('city');
-    if (sggAlpha > 0.02) tiers.push('sgg');
-    if (dongAlpha > 0.02) tiers.push('dong');
-    if (k >= 3.0) tiers.reverse();
-
-    tiers.forEach(function (tier) {
-      if (tier === 'city') drawCityTier(s, bubbles, place, cityFade);
-      else if (tier === 'sgg') drawSggTier(s, bubbles, place, sggAlpha);
-      else drawDongTier(s, bubbles, place, dongAlpha);
+  function hideLoadingSoon() {
+    if (km.tileTid) { clearTimeout(km.tileTid); km.tileTid = 0; }
+    if (mapLoading) mapLoading.hidden = true;
+  }
+  function onBaseTileError() {
+    km.tileErrors += 1;
+    if (km.tileErrors >= 4 && !km.backupUsed && km.ready) switchToBackupTiles();
+  }
+  function makeBaseLayer(url, attr) {
+    var layer = L.tileLayer(url, {
+      subdomains: url.indexOf('openstreetmap.org') >= 0 ? 'abc' : 'abcd',
+      maxZoom: MAX_ZOOM,
+      attribution: attr,
+      referrerPolicy: REFERRER,
+      crossOrigin: false,
+      detectRetina: false
     });
+    layer.on('tileerror', onBaseTileError);
+    layer.on('tileload', hideLoadingSoon);
+    return layer;
+  }
+  function switchToBackupTiles() {
+    if (!km.ready || km.backupUsed) return;
+    km.backupUsed = true;
+    try { km.map.removeLayer(km.baseLayer); } catch (e) {}
+    km.baseLayer = makeBaseLayer(BACKUP_URL, BACKUP_ATTR);
+    if (km.mode === 'normal') km.baseLayer.addTo(km.map);
+    toast('기본 지도 서버가 원활하지 않아 대체 지도로 바꿨어요');
+  }
+  function mapFailMsg() {
+    if (!mapLoading) return;
+    mapLoading.hidden = false;
+    mapLoading.textContent = '지도를 불러오지 못했어요 · 인터넷 연결을 확인하고 새로고침해 주세요. (아래 목록은 그대로 쓸 수 있어요)';
   }
 
-  function drawCityTier(s, bubbles, place, alpha) {
-    var k = view.k;
-    var list = G.labels.slice().sort(function (a, b) {
-      var ra = a[4] === 'major' ? 0 : 1, rb = b[4] === 'major' ? 0 : 1;
-      return ra - rb || b[3] - a[3];
-    });
-    list.forEach(function (lb) {
-      if (lb[4] === 'county' && k < 1.7) return;
-      var bx = W / 2 + (WX(lb[1]) - view.cx) * s, by = H / 2 + (WY(lb[2]) - view.cy) * s;
-      if (bx < -60 || bx > W + 60 || by < -30 || by > H + 30) return;
-      var size = (lb[4] === 'major' ? 12.4 : lb[4] === 'city' ? 11.4 : 10.4);
-      if (view.k > 2.2) size *= 1.08;
-      var box = labelBox(lb[0], size, 800, { padX: 12 });
-      var best = null;
-      var cands = [[bx, by], [bx, by - 16], [bx, by + 16], [bx, by - 30], [bx, by + 30]];
-      for (var c = 0; c < cands.length && !best; c++) {
-        if (place.free(cands[c][0], cands[c][1], box.w, box.h + 6, bubbles)) best = cands[c];
-      }
-      if (!best) return;
-      place.take(best[0], best[1], box.w, box.h + 6);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = C.paper;
-      roundRect(best[0] - box.w / 2, best[1] - (box.h + 6) / 2, box.w, box.h + 6, 5); ctx.fill();
-      ctx.globalAlpha = alpha * 0.9;
-      ctx.strokeStyle = C.line; ctx.lineWidth = 0.8;
-      roundRect(best[0] - box.w / 2, best[1] - (box.h + 6) / 2, box.w, box.h + 6, 5); ctx.stroke();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = lb[4] === 'major' ? C.ink : C.ink2;
-      ctx.font = box.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(lb[0], best[0], best[1] + 0.5);
-      ctx.restore();
-    });
-  }
-
-  function drawSggTier(s, bubbles, place, alpha) {
-    var k = view.k;
-    var size = Math.min(13.5, 10.2 + Math.max(0, k - 1.4) * 0.9);
-    var list = SGGS.slice().sort(function (a, b) { return b.c - a.c; });
-    list.forEach(function (g) {
-      var bx = W / 2 + (WX(g.lng) - view.cx) * s, by = H / 2 + (WY(g.lat) - view.cy) * s;
-      if (bx < -50 || bx > W + 50 || by < -24 || by > H + 24) return;
-      var txt = g.lab;
-      var box = labelBox(txt, size, 800, { padX: 10 });
-      var best = null;
-      var cands = [[bx, by], [bx, by - 15], [bx, by + 15], [bx - 26, by], [bx + 26, by]];
-      for (var c = 0; c < cands.length && !best; c++) {
-        if (place.free(cands[c][0], cands[c][1], box.w, box.h + 5, bubbles)) best = cands[c];
-      }
-      if (!best) return;
-      place.take(best[0], best[1], box.w, box.h + 5);
-      ctx.save();
-      ctx.globalAlpha = alpha * 0.86;
-      ctx.fillStyle = C.paper;
-      roundRect(best[0] - box.w / 2, best[1] - (box.h + 5) / 2, box.w, box.h + 5, 4); ctx.fill();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = C.ink2;
-      ctx.font = box.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(txt, best[0], best[1] + 0.5);
-      ctx.restore();
-    });
-  }
-
-  function drawDongTier(s, bubbles, place, alpha) {
-    var k = view.k;
-    var size = Math.min(12.6, 9.6 + Math.max(0, k - 2.2) * 0.55);
-    var byScale = Math.max(0, 1 - (k - 2.2) * 0.22);
-    var list = DONGS.slice().sort(function (a, b) { return b.c * (1 + byScale) - a.c * (1 + byScale); });
-    list.forEach(function (g) {
-      var bx = W / 2 + (WX(g.lng) - view.cx) * s, by = H / 2 + (WY(g.lat) - view.cy) * s;
-      if (bx < -40 || bx > W + 40 || by < -20 || by > H + 20) return;
-      var txt = g.n;
-      if (place.sameNear(txt, bx, by)) return;
-      var box = labelBox(txt, size, 700, { padX: 4 });
-      var best = null;
-      var cands = [[bx, by], [bx, by - 13], [bx, by + 13], [bx - 24, by], [bx + 24, by], [bx, by - 25], [bx, by + 25]];
-      for (var c = 0; c < cands.length && !best; c++) {
-        if (place.free(cands[c][0], cands[c][1], box.w, box.h, bubbles)) best = cands[c];
-      }
-      if (!best) return;
-      place.take(best[0], best[1], box.w, box.h, txt);
-      haloText(txt, best[0], best[1], box.font, C.ink3, alpha);
-    });
-  }
-
-  function clusterR(n) { return 8.5 + Math.min(6, Math.pow(n, 0.5) * 1.1); }
-
-  function groupOffsets(list) {
-    var map = {}, out = [];
-    list.forEach(function (p) {
-      var k = p.it.lat.toFixed(4) + ',' + p.it.lng.toFixed(4);
-      (map[k] = map[k] || []).push(p);
-    });
-    Object.keys(map).forEach(function (k) {
-      var g = map[k], n = g.length;
-      if (n === 1) { out.push(g[0]); return; }
-      var r = n > 6 ? 13 : 10;
-      g.forEach(function (p, i) {
-        var a = -Math.PI / 2 + i * 2 * Math.PI / n;
-        p.ox = Math.cos(a) * r; p.oy = Math.sin(a) * r;
-        out.push(p);
+  function initMap() {
+    if (!window.L || typeof window.L.map !== 'function') { mapFailMsg(); return; }
+    try {
+      km.map = L.map(mapEl, {
+        center: CENTER, zoom: 9, minZoom: 6, maxZoom: MAX_ZOOM,
+        zoomControl: false, attributionControl: true, preferCanvas: false, tap: true
       });
-    });
-    return out;
-  }
-
-  function layoutPins(s) {
-    var list = current(), pts = [];
-    list.forEach(function (it) {
-      var x = W / 2 + (WX(it.lng) - view.cx) * s, y = H / 2 + (WY(it.lat) - view.cy) * s;
-      if (x < -40 || x > W + 40 || y < -40 || y > H + 40) return;
-      pts.push({ it: it, x: x, y: y, ox: 0, oy: 0 });
-    });
-    pts = groupOffsets(pts);
-    if (view.k < 4 && pts.length > 1) {
-      var cell = view.k < 2 ? 46 : 34, grid = {}, cl = [];
-      pts.forEach(function (p) {
-        var gx = Math.floor((p.x + p.ox) / cell), gy = Math.floor((p.y + p.oy) / cell);
-        var k = gx + ',' + gy;
-        if (!grid[k]) { grid[k] = { n: 0, sx: 0, sy: 0, items: [] }; cl.push(grid[k]); }
-        var g = grid[k]; g.n++; g.sx += p.x + p.ox; g.sy += p.y + p.oy; g.items.push(p.it);
+      km.map.attributionControl.setPrefix(false);
+      km.map.attributionControl.setPosition('bottomleft');
+      km.baseLayer = makeBaseLayer(OSM_URL, OSM_ATTR);
+      km.satLayer = L.tileLayer(SAT_URL, {
+        maxZoom: MAX_ZOOM, attribution: SAT_ATTR, referrerPolicy: REFERRER, crossOrigin: false
       });
-      cl = mergeClusters(cl);
-      pts = cl.map(function (g) {
-        return { x: g.sx / g.n, y: g.sy / g.n, ox: 0, oy: 0, n: g.n, items: g.items, it: g.n === 1 ? g.items[0] : null };
-      });
-    }
-    return pts;
-  }
+      km.baseLayer.addTo(km.map);
+      km.mode = 'normal';
 
-  function mergeClusters(cl) {
-    for (var pass = 0; pass < 8; pass++) {
-      var merged = false;
-      for (var i = 0; i < cl.length; i++) {
-        if (!cl[i]) continue;
-        for (var j = i + 1; j < cl.length; j++) {
-          if (!cl[j]) continue;
-          var a = cl[i], b = cl[j];
-          var d = Math.hypot(a.sx / a.n - b.sx / b.n, a.sy / a.n - b.sy / b.n);
-          if (d < (clusterR(a.n) + clusterR(b.n)) * 0.92) {
-            a.n += b.n; a.sx += b.sx; a.sy += b.sy; a.items = a.items.concat(b.items);
-            cl[j] = null; merged = true;
+      if (typeof L.markerClusterGroup === 'function') {
+        km.clusterer = L.markerClusterGroup({
+          maxClusterRadius: 52,
+          showCoverageOnHover: false,
+          spiderfyOnMaxZoom: true,
+          disableClusteringAtZoom: 18,
+          zoomToBoundsOnClick: true,
+          animate: true,
+          iconCreateFunction: function (cluster) {
+            var n = cluster.getChildCount();
+            var size = n >= 100 ? 56 : n >= 10 ? 48 : 40;
+            return L.divIcon({
+              html: '<div class="cluster-in" style="width:' + size + 'px;height:' + size + 'px">' + n + '</div>',
+              className: 'cluster-wrap',
+              iconSize: L.point(size, size)
+            });
           }
-        }
+        });
+        km.map.addLayer(km.clusterer);
       }
-      cl = cl.filter(function (x) { return !!x; });
-      if (!merged) break;
+
+      km.ready = true;
+      if (mapLoading) mapLoading.hidden = true;
+      km.map.on('moveend', onMapMoved);
+      km.map.on('zoomend', onMapMoved);
+      km.tileTid = setTimeout(function () { if (mapLoading) mapLoading.hidden = true; }, 2000);
+      setTimeout(function () { try { km.map.invalidateSize(); } catch (e) {} }, 80);
+      updateTypeBtn();
+    } catch (err) {
+      mapFailMsg();
     }
-    return cl;
+  }
+  function onMapMoved() { queueArea(); updateMapHint(); }
+
+  function updateTypeBtn() {
+    var b = document.getElementById('ztype'), t = document.getElementById('ztypeTxt');
+    if (!b) return;
+    var sat = km.mode === 'sat';
+    b.classList.toggle('sat', sat);
+    t.textContent = sat ? '일반' : '위성';
+    b.setAttribute('aria-label', sat ? '일반 지도로 보기' : '위성 지도로 보기');
+  }
+  function setMapMode(mode) {
+    if (!km.ready) return;
+    if (mode === 'sat') {
+      if (km.map.hasLayer(km.baseLayer)) km.map.removeLayer(km.baseLayer);
+      km.satLayer.addTo(km.map);
+    } else {
+      if (km.map.hasLayer(km.satLayer)) km.map.removeLayer(km.satLayer);
+      km.baseLayer.addTo(km.map);
+    }
+    km.mode = mode;
+    updateTypeBtn();
   }
 
-  function drawPins(pts, s) {
-    hits = pts;
-    var showLetter = view.k >= 3.2;
-    // rings for same-spot groups are drawn as clusters already
-    pts.forEach(function (p) {
-      if (p.n && p.n > 1) {
-        var tally = {}, best = '', bn = -1;
-        p.items.forEach(function (i) { tally[i.s] = (tally[i.s] || 0) + 1; });
-        Object.keys(tally).forEach(function (k) { if (tally[k] > bn) { bn = tally[k]; best = k; } });
-        var col = C.emp[best] || C.ink3, r = clusterR(p.n);
-        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 6.2832);
-        ctx.fillStyle = col; ctx.globalAlpha = 0.93; ctx.fill(); ctx.globalAlpha = 1;
-        ctx.lineWidth = 1.8; ctx.strokeStyle = C.paper; ctx.stroke();
-        ctx.fillStyle = '#fff';
-        ctx.font = '800 ' + (p.n > 9 ? 9.5 : 10.5) + 'px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(p.n), p.x, p.y + 0.5);
-        return;
-      }
-      var it = p.it, col = C.emp[it.s] || C.ink3;
-      var x = p.x + p.ox, y = p.y + p.oy;
+  function renderMarkers() {
+    if (!km.ready) return;
+    if (km.clusterer) km.clusterer.clearLayers();
+    else km.markers.forEach(function (m) { try { km.map.removeLayer(m); } catch (e) {} });
+    km.markers = []; km.byId = {}; km.selId = null;
+    var ms = [];
+    LIST.forEach(function (it) {
+      if (!isFinite(it.lat) || !isFinite(it.lng)) return;
       var sel = it.id === state.sel;
-      if (sel) {
-        ctx.beginPath(); ctx.arc(x, y, 14, 0, 6.2832);
-        ctx.fillStyle = col; ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1;
-      }
-      var two = String(it.s).length > 1;
-      var r = showLetter ? (two ? 7.4 : 6.2) : sel ? 5.4 : 4.1;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832);
-      ctx.fillStyle = col; ctx.fill();
-      ctx.lineWidth = showLetter ? 1.6 : sel ? 2.4 : 1.6;
-      ctx.strokeStyle = C.paper; ctx.stroke();
-      if (showLetter) {
-        ctx.fillStyle = '#fff';
-        ctx.font = '700 ' + (two ? 6 : 7.5) + 'px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(it.s, x, y + 0.4);
-      }
+      var m = L.marker([it.lat, it.lng], {
+        icon: iconFor(it, sel),
+        title: it.name + ' · ' + it.s + ' ' + it.sn,
+        keyboard: false,
+        riseOnHover: true
+      });
+      m.on('click', function () { openDetail(it); });
+      km.byId[it.id] = m;
+      if (sel) { km.selId = it.id; m.setZIndexOffset(1000); }
+      ms.push(m);
     });
-    var sp = pts.filter(function (p) { return p.it && p.it.id === state.sel; })[0];
-    if (sp) {
-      var it2 = sp.it, x2 = sp.x + sp.ox, y2 = sp.y + sp.oy;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      ctx.font = '800 12px Pretendard, sans-serif';
-      var ly = y2 + 18;
-      if (ly > H - 34) ly = y2 - 34;
-      var nm = it2.name;
-      while (ctx.measureText(nm).width > W - 40 && nm.length > 3) nm = nm.slice(0, -2);
-      if (nm !== it2.name) nm += '…';
-      var tw = ctx.measureText(nm).width;
-      ctx.fillStyle = C.paper; ctx.globalAlpha = 0.95;
-      roundRect(x2 - tw / 2 - 7, ly - 3, tw + 14, 20, 6); ctx.fill(); ctx.globalAlpha = 1;
-      ctx.strokeStyle = C.line; ctx.lineWidth = 1;
-      roundRect(x2 - tw / 2 - 7, ly - 3, tw + 14, 20, 6); ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.fillText(nm, x2, ly + 1);
+    km.markers = ms;
+    if (km.clusterer) {
+      if (ms.length) km.clusterer.addLayers(ms);
+    } else {
+      ms.forEach(function (m) { m.addTo(km.map); });
+    }
+    updateMapHint();
+  }
+  function setSelMarker(id) {
+    if (!km.ready) return;
+    if (km.selId && km.byId[km.selId]) {
+      var pm = km.byId[km.selId], pit = C.byId[km.selId];
+      pm.setIcon(iconFor(pit, false));
+      pm.setZIndexOffset(0);
+    }
+    km.selId = null;
+    if (id && km.byId[id]) {
+      var m = km.byId[id], it = C.byId[id];
+      m.setIcon(iconFor(it, true));
+      m.setZIndexOffset(1000);
+      km.selId = id;
     }
   }
 
-  /* --- 상호명 라벨 (고배율) --- */
-  function drawStoreLabels(pts, s, place) {
-    if (view.k < 5.0) return;
-    var maxN = view.k >= 9 ? 42 : view.k >= 6.5 ? 28 : 14;
-    var cand = pts.filter(function (p) { return p.it; }).map(function (p) {
-      var dx = p.x + p.ox - W / 2, dy = p.y + p.oy - H / 2;
-      return { p: p, it: p.it, c: Math.hypot(dx, dy), sel: p.it.id === state.sel };
-    });
-    cand.sort(function (a, b) {
-      if (a.sel !== b.sel) return a.sel ? -1 : 1;
-      return a.c - b.c;
-    });
-    var size = view.k >= 7 ? 10.6 : 9.8;
-    cand.slice(0, maxN).forEach(function (o) {
-      var it = o.it;
-      var x = o.p.x + o.p.ox, y = o.p.y + o.p.oy;
-      var nm = it.name;
-      var box = labelBox(nm, size, 800, { padX: 8 });
-      if (box.w > W * 0.62) {
-        while (nm.length > 3 && labelBox(nm + '…', size, 800, { padX: 8 }).w > W * 0.5) nm = nm.slice(0, -1);
-        nm += '…';
-        box = labelBox(nm, size, 800, { padX: 8 });
-      }
-      var cands = [[x, y + 11], [x, y - 11], [x, y + 22], [x, y - 22], [x + box.w / 2 + 8, y], [x - box.w / 2 - 8, y]];
-      var best = null;
-      for (var c = 0; c < cands.length && !best; c++) {
-        if (place.free(cands[c][0], cands[c][1], box.w, box.h, null)) best = cands[c];
-      }
-      if (!best) return;
-      place.take(best[0], best[1], box.w, box.h);
-      ctx.save();
-      ctx.globalAlpha = 0.86; ctx.fillStyle = C.paper;
-      roundRect(best[0] - box.w / 2 + 1, best[1] - box.h / 2 - 0.5, box.w - 2, box.h + 1, 3.5); ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = o.sel ? C.accent : C.ink;
-      ctx.font = box.font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(nm, best[0], best[1] + 0.5);
-      ctx.restore();
-    });
-  }
-
-  /* --- 내 위치 / 기준점 표시 --- */
-  function drawRef(s, part) {
-    if (!REF) return;
-    var x = W / 2 + (WX(REF.lng) - view.cx) * s, y = H / 2 + (WY(REF.lat) - view.cy) * s;
-    if (x < -80 || x > W + 80 || y < -80 || y > H + 80) return;
-    var mPerPx = 111320 * Math.cos(latOf(view.cy) * Math.PI / 180) / s;
-    if (part === 'ring') {
-      var acc = REF.kind === 'gps' ? Math.max(REF.acc || 0, 60) : 300;
-      var rAcc = acc / mPerPx;
-      ctx.save();
-      if (rAcc > 11) {
-        ctx.beginPath(); ctx.arc(x, y, Math.min(rAcc, Math.max(W, H) * 1.4), 0, 6.2832);
-        ctx.fillStyle = C.gps; ctx.globalAlpha = REF.kind === 'gps' ? 0.1 : 0.06; ctx.fill();
-        ctx.globalAlpha = REF.kind === 'gps' ? 0.34 : 0.2;
-        ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.strokeStyle = C.gps; ctx.stroke();
-      }
-      var r1 = 1000 / mPerPx;
-      ctx.setLineDash([]);
-      if (r1 > 26) {
-        ctx.beginPath(); ctx.arc(x, y, r1, 0, 6.2832);
-        ctx.globalAlpha = 0.18; ctx.setLineDash([2, 5]); ctx.lineWidth = 1; ctx.strokeStyle = C.gps; ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 0.5;
-        ctx.font = '600 9px "JetBrains Mono", monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = C.gps; ctx.fillText('1km', x + r1 * 0.7, y - r1 * 0.7);
-      }
-      ctx.restore();
+  function fitList(list, maxZoom) {
+    if (!km.ready) return;
+    list = list || LIST;
+    if (!list.length) { updateMapHint(); return; }
+    if (list.length === 1) {
+      km.map.setView([list[0].lat, list[0].lng], 17, { animate: true });
       return;
     }
-    ctx.save();
-    if (REF.kind === 'gps') {
-      ctx.beginPath(); ctx.arc(x, y, 15, 0, 6.2832);
-      ctx.fillStyle = C.gps; ctx.globalAlpha = 0.18; ctx.fill(); ctx.globalAlpha = 1;
-      ctx.beginPath(); ctx.arc(x, y, 6.4, 0, 6.2832);
-      ctx.fillStyle = C.gps; ctx.fill();
-      ctx.lineWidth = 2.4; ctx.strokeStyle = '#fff'; ctx.stroke();
-    } else {
-      ctx.beginPath(); ctx.arc(x, y, 5.4, 0, 6.2832);
-      ctx.fillStyle = C.accent; ctx.fill();
-      ctx.lineWidth = 2.2; ctx.strokeStyle = C.paper; ctx.stroke();
-    }
-    ctx.restore();
+    var pts = list.map(function (it) { return [it.lat, it.lng]; });
+    km.map.fitBounds(L.latLngBounds(pts), { padding: [28, 28], maxZoom: maxZoom || 13, animate: true, duration: 0.35 });
+  }
+  function fitAll() { fitList(LIST, 11); }
+  function fitCurrent() {
+    if (!km.ready) return;
+    var filterOnly = state.staff !== '전체' || state.region !== '전체';
+    if (!filterOnly && !state.q) { fitAll(); return; }
+    fitList(LIST, (state.q && !filterOnly) ? 14 : 13);
   }
 
-  function drawScale(s) {
-    var kmPerPx = 111.32 * Math.cos(latOf(view.cy) * Math.PI / 180) / s;
-    var opts = [1, 2, 5, 10, 20, 50, 100], pick = 10;
-    for (var i = 0; i < opts.length; i++) {
-      var px = opts[i] / kmPerPx;
-      if (px >= 44 && px <= 110) { pick = opts[i]; break; }
-      if (px < 44) pick = opts[i];
+  /* 상세 시트를 열 때: 매장을 건물 단위(17+)로 확대하고, 모바일이면 시트 위쪽에 보이게 올린다 */
+  function focusStore(it) {
+    if (!km.ready) return;
+    var z = Math.max(km.map.getZoom(), 17);
+    km.map.setView([it.lat, it.lng], z, { animate: false });
+    if (window.innerWidth < 900) {
+      var p = km.map.latLngToContainerPoint([it.lat, it.lng]);
+      var targetY = Math.round(km.map.getSize().y * 0.30);
+      var dy = Math.round(p.y - targetY);
+      if (dy > 2) km.map.panBy([0, dy], { animate: true });
     }
-    var wpx = Math.round(Math.min(120, pick / kmPerPx));
-    var bar = document.querySelector('#scale i');
-    if (bar) bar.style.width = wpx + 'px';
-    var t = document.getElementById('scaleTxt');
-    if (t) t.textContent = pick + 'km';
   }
 
-  function draw() {
-    var s = s0 * view.k;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    AVOID = overlayRects();
-    var lay = layoutPins(s);
-    var bubbles = [];
-    lay.forEach(function (p) {
-      if (p.n && p.n > 1) bubbles.push({ x: p.x, y: p.y, r: clusterR(p.n) });
-      else if (p.it) bubbles.push({ x: p.x + p.ox, y: p.y + p.oy, r: 6.5 });
+  function updateRefMarker() {
+    if (!km.ready) return;
+    if (km.refMarker) { try { km.map.removeLayer(km.refMarker); } catch (e) {} km.refMarker = null; }
+    if (km.refCircle) { try { km.map.removeLayer(km.refCircle); } catch (e) {} km.refCircle = null; }
+    if (!REF) return;
+    var ll = [REF.lat, REF.lng];
+    if (REF.kind === 'gps' && REF.acc) {
+      km.refCircle = L.circle(ll, {
+        radius: Math.min(Math.max(REF.acc, 15), 600), color: '#0B63C4', weight: 1,
+        fillColor: '#0B63C4', fillOpacity: 0.12, interactive: false
+      }).addTo(km.map);
+    }
+    km.refMarker = L.circleMarker(ll, {
+      radius: 8, color: '#ffffff', weight: 3, fillColor: '#0B63C4', fillOpacity: 1, interactive: false
+    }).addTo(km.map);
+    km.refMarker.bindTooltip(REF.kind === 'gps' ? '내 위치' : REF.label + ' 기준', {
+      permanent: true, direction: 'top', className: 'me-tip', offset: [0, -10]
     });
-    drawGrid(s);
-    drawRoads(s);
-    drawRoute(s);
-    drawRef(s, 'ring');
-    drawPins(lay, s);
-    drawGeoLabels(s, bubbles);
-    drawStoreLabels(lay, s, geoPlace);
-    drawRouteLabels(s);
-    drawRef(s, 'dot');
-    drawScale(s);
-    var onScreen = 0;
-    for (var q = 0; q < lay.length; q++) {
-      var px = lay[q].x + lay[q].ox, py = lay[q].y + lay[q].oy;
-      if (px > 6 && px < W - 6 && py > 6 && py < H - 6) onScreen++;
+  }
+
+  function clearRouteLayers() {
+    if (km.ready && km.routeLayers.length) {
+      km.routeLayers.forEach(function (l) { try { km.map.removeLayer(l); } catch (e) {} });
     }
-    updateMapHint(onScreen);
-    queueArea();
+    km.routeLayers = [];
+  }
+  function drawRouteLayers() {
+    clearRouteLayers();
+    if (!ROUTE || !km.ready) return;
+    var f = ROUTE.from, t = ROUTE.to;
+    km.routeLayers.push(L.polyline([[f.lat, f.lng], [t.lat, t.lng]], {
+      color: '#00439A', weight: 4, opacity: 0.92, dashArray: '9 7', lineCap: 'round'
+    }).addTo(km.map));
+    km.routeLayers.push(L.circleMarker([f.lat, f.lng], {
+      radius: 8, color: '#ffffff', weight: 3, fillColor: '#0B63C4', fillOpacity: 1
+    }).addTo(km.map));
+    km.routeLayers.push(L.circleMarker([t.lat, t.lng], {
+      radius: 9, color: '#ffffff', weight: 3, fillColor: '#00439A', fillOpacity: 1
+    }).addTo(km.map));
+    km.map.fitBounds(L.latLngBounds([[f.lat, f.lng], [t.lat, t.lng]]), {
+      padding: [64, 64], maxZoom: 14, animate: true, duration: 0.4
+    });
   }
 
   /* ---------------- filtering ---------------- */
@@ -856,10 +605,10 @@
     }
     markSelected();
     renderLegend();
-    updateMapHint();
+    renderMarkers();
   }
 
-  function updateMapHint(onScreen) {
+  function updateMapHint() {
     var msg = document.getElementById('mapmsg');
     if (!msg) return;
     if (!LIST.length) {
@@ -867,11 +616,17 @@
       msg.style.display = 'block';
       return;
     }
-    if (onScreen == null) { msg.style.display = 'none'; return; }
-    if (view.k >= 2.6 && !onScreen) {
-      msg.textContent = '이 근처엔 거래처가 없어요 · 지도를 옮겨 보세요';
-      msg.style.display = 'block';
-      return;
+    if (!km.ready) { msg.style.display = 'none'; return; }
+    if (km.map.getZoom() >= 12) {
+      var b = km.map.getBounds(), found = false;
+      for (var i = 0; i < LIST.length; i++) {
+        if (b.contains([LIST[i].lat, LIST[i].lng])) { found = true; break; }
+      }
+      if (!found) {
+        msg.textContent = '이 근처엔 거래처가 없어요 · 지도를 옮겨 보세요';
+        msg.style.display = 'block';
+        return;
+      }
     }
     msg.style.display = 'none';
   }
@@ -899,9 +654,6 @@
   }
 
   /* ---------------- detail ---------------- */
-  function addrHref(addr) {
-    return 'https://m.map.naver.com/search2/search.naver?query=' + encodeURIComponent(addr || '');
-  }
   /* 상세 시트 상단: 내 위치/기준 동네에서의 거리·예상 차량 시간 */
   function routeSumHTML(it) {
     var st = distOf(it);
@@ -918,21 +670,32 @@
   function openDetail(it) {
     state.sel = it.id;
     var w = when(it);
-    var wcls = 'badge ' + w.cls;
     var tel = (it.tel || '').replace(/[^0-9+]/g, '');
     var hp = (it.hp || '').replace(/[^0-9+]/g, '');
     var memoVal = getMemo(it.id);
     var refDist = distOf(it);
-    var addrFull = (it.addr || '').replace(/\s+/g, ' ').trim();
-    var addr1 = tidyAddr(it.addr1 || it.addr);
-    var addrFull = tidyAddr(addrFull) || addrFull;
+    var addrFull = tidyAddr((it.addr || '').replace(/\s+/g, ' ').trim()) || ((it.addr || '').trim());
     var addr2 = (it.addr2 || '').trim();
-    if (addr2 && addr1.indexOf(addr2.replace(/[()]/g, '')) >= 0) addr2 = '';
-    if (addr2 && addr1.replace(/\s/g, '').indexOf(addr2.replace(/[()\s]/g, '')) >= 0) addr2 = '';
-    var telLinks = '';
-    if (it.tel) telLinks += '<a class="lnk" href="tel:' + tel + '"><svg viewBox="0 0 24 24"><path d="M6.5 3h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L16 12l4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 3.5 5.2 2 2 0 0 1 5.5 3z"/></svg>' + esc(it.tel) + '</a>';
-    if (it.hp) telLinks += '<a class="lnk" href="tel:' + hp + '"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg>' + esc(it.hp) + '</a>';
+    if (addr2 && addrFull.indexOf(addr2.replace(/[()]/g, '')) >= 0) addr2 = '';
+    if (addr2 && addrFull.replace(/\s/g, '').indexOf(addr2.replace(/[()\s]/g, '')) >= 0) addr2 = '';
     var navUrl = navUrls(it);
+    var place = placeUrls(it);
+
+    var callBtns = '';
+    if (it.tel) {
+      callBtns += '<a class="actbtn call" id="callTel" href="tel:' + tel + '">' +
+        '<svg viewBox="0 0 24 24"><path d="M6.5 3h3l1.5 4-2 1.5a12 12 0 0 0 5.5 5.5L16 12l4 1.5v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 3.5 5.2 2 2 0 0 1 5.5 3z"/></svg>' +
+        '<span>전화 <small>' + esc(it.tel) + '</small></span></a>';
+    }
+    if (it.hp) {
+      callBtns += '<a class="actbtn call" id="callHp" href="tel:' + hp + '">' +
+        '<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg>' +
+        '<span>휴대폰 <small>' + esc(it.hp) + '</small></span></a>';
+    }
+    if (!callBtns) callBtns = '<div class="actbtn" style="opacity:.55;cursor:default;grid-column:1/-1">등록된 전화번호가 없어요</div>';
+
+    var infoText = [it.name, '담당 ' + it.s + ' ' + it.sn, '주소 ' + addrFull,
+      (it.tel ? '전화 ' + it.tel : ''), (it.hp ? '휴대폰 ' + it.hp : '')].filter(Boolean).join('\n');
 
     sheetBody.innerHTML =
       '<div class="sh-top">' +
@@ -940,35 +703,40 @@
       '<div style="min-width:0"><div class="sh-name">' + esc(it.name) + '</div>' +
       '<p class="sh-sub"><span class="mono">' + esc(it.id) + '</span> · ' + esc(it.sgg + (it.dong ? ' ' + it.dong : '')) + '</p></div>' +
       '<button class="sh-x" id="shClose" type="button" aria-label="닫기">✕</button></div>' +
-      '<div class="sh-badges"><span class="' + wcls + '">' + daysTxt(it) + (it.last ? ' · ' + it.last : '') + '</span>' +
+      '<div class="sh-badges"><span class="' + ('badge ' + w.cls) + '">' + daysTxt(it) + (it.last ? ' · ' + it.last : '') + '</span>' +
       (it.region ? '<span class="badge k">' + esc(it.region) + '</span>' : '') +
       (it.up ? '<span class="badge k">' + esc(it.up) + '</span>' : '') +
       (it.jong ? '<span class="badge k">' + esc(it.jong) + '</span>' : '') + '</div>' +
       routeSumHTML(it) +
-      '<iframe id="gmapFrame" title="거래처 위치 지도" style="width:100%;height:210px;border:0;border-radius:12px"></iframe>' +
-      '<p class="mapnote">지도는 구글 지도 기준입니다. 주소를 복사해 내비게이션에 붙여넣어도 됩니다.</p>' +
+      '<div class="openmap">' +
+      '<a class="omap kakao" id="openKakao" href="' + place.kakao + '" target="_blank" rel="noopener">카카오맵</a>' +
+      '<a class="omap naver" id="openNaver" href="' + place.naver + '" target="_blank" rel="noopener">네이버지도</a>' +
+      '<a class="omap google" id="openGoogle" href="' + place.google + '" target="_blank" rel="noopener">구글지도</a>' +
+      '</div>' +
       '<dl class="facts">' +
-      '<dt>담당</dt><dd style="color:var(--e-' + it.s + ');font-weight:800">' + esc(it.s + ' · ' + it.sn) + '</dd>' +
+      '<dt>담당</dt><dd><span class="staffbadge" style="--cc:var(--e-' + it.s + ')">' + esc(it.s) + '</span><b style="color:var(--e-' + it.s + ')">' + esc(it.s + ' · ' + it.sn) + '</b></dd>' +
       '<dt>대표자</dt><dd>' + (it.rep ? esc(it.rep) : '-') + '</dd>' +
       '<dt>지역</dt><dd>' + esc(it.sgg + (it.dong ? ' · ' + it.dong : '')) + '</dd>' +
+      (it.tel ? '<dt>전화</dt><dd><a class="mono" href="tel:' + tel + '">' + esc(it.tel) + '</a></dd>' : '') +
+      (it.hp ? '<dt>휴대폰</dt><dd><a class="mono" href="tel:' + hp + '">' + esc(it.hp) + '</a></dd>' : '') +
       (refDist != null ? '<dt>거리</dt><dd><span class="mono" style="color:var(--gps)">' + fmtDist(refDist) + '</span> · ' + (REF.kind === 'gps' ? '내 위치' : esc(REF.label)) + '에서 직선거리</dd>' : '') +
       '<dt>최종거래</dt><dd>' + (it.last ? '<span class="mono">' + it.last + '</span> · ' + daysTxt(it) : '기록 없음') + '</dd>' +
       '</dl>' +
       '<div class="addrbox"><div class="row"><span class="tag">주소</span><span class="val" id="addrText">' + esc(addrFull) + '</span></div>' +
       (addr2 ? '<div class="row"><span class="tag">참고</span><span class="val">' + esc(addr2) + '</span></div>' : '') + '</div>' +
+      '<div class="actrow">' + callBtns + '</div>' +
+      '<div class="actrow">' +
+      '<button class="actbtn" id="copyAddr" type="button"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>주소 복사</button>' +
+      '<button class="actbtn" id="copyInfo" type="button"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>정보 복사</button>' +
+      '</div>' +
       '<div class="navbox">' +
       '<div class="nav-h">길 안내</div>' +
       '<button class="navbtn go" id="navOnMap" type="button">' +
       '<svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>지도에서 경로 보기</button>' +
       '<div class="navrow">' +
-      '<a class="navbtn" id="navNaver" href="' + navUrl.naver + '">네이버 길찾기</a>' +
-      '<a class="navbtn" id="navKakao" href="' + navUrl.kakao + '">카카오 길찾기</a>' +
-      '<a class="navbtn" id="navGoogle" href="' + navUrl.google + '">구글 길찾기</a>' +
-      '</div>' +
-      '<div class="navbtns">' +
-      '<button class="lnk primary" id="copyAddr" type="button"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>주소 복사</button>' +
-      telLinks +
-      '<a class="lnk" href="' + addrHref(addr1 || addrFull) + '">네이버지도</a>' +
+      '<a class="navbtn" id="navNaver" href="' + navUrl.naver + '" target="_blank" rel="noopener">네이버 길찾기</a>' +
+      '<a class="navbtn" id="navKakao" href="' + navUrl.kakao + '" target="_blank" rel="noopener">카카오 길찾기</a>' +
+      '<a class="navbtn" id="navGoogle" href="' + navUrl.google + '" target="_blank" rel="noopener">구글 길찾기</a>' +
       '</div>' +
       '<p class="navnote">누르면 도착지가 자동으로 들어간 길찾기가 열립니다. 티맵·아이나비 등 다른 내비는 <b>주소 복사</b> 후 붙여넣으세요.</p>' +
       '</div>' +
@@ -977,12 +745,12 @@
       '<textarea class="memo" id="memo" placeholder="예: 사장님 성함, 사케 5종 입고 문의, 재방문일, 대금 결제일">' + esc(memoVal) + '</textarea>' +
       '<div class="saved" id="saved">저장됨</div></div>';
 
-    var f = document.getElementById('gmapFrame');
-    if (f) f.src = 'https://maps.google.com/maps?q=' + it.lat.toFixed(6) + ',' + it.lng.toFixed(6) + '&z=16&output=embed';
-
     document.getElementById('shClose').addEventListener('click', closeDetail);
     document.getElementById('copyAddr').addEventListener('click', function () {
       copyText(addrFull, '주소 복사 완료', document.getElementById('addrText'));
+    });
+    document.getElementById('copyInfo').addEventListener('click', function () {
+      copyText(infoText, '거래처 정보 복사 완료', document.getElementById('addrText'));
     });
     var navOnMap = document.getElementById('navOnMap');
     if (navOnMap) navOnMap.addEventListener('click', function () { startRoute(it); });
@@ -1015,25 +783,23 @@
     memo.addEventListener('input', function () { clearTimeout(tid); tid = setTimeout(save, 400); });
     memo.addEventListener('blur', save);
 
-    // 지도 이동
-    var s = s0 * view.k;
-    var sx = W / 2 + (WX(it.lng) - view.cx) * s, sy = H / 2 + (WY(it.lat) - view.cy) * s;
-    if (view.k < 4 || sx < 18 || sx > W - 18 || sy < 18 || sy > H - 18) {
-      animateTo(it.lng, WY(it.lat), Math.max(view.k, 5));
-    }
+    // 지도 이동 + 선택 핀 강조
+    focusStore(it);
+    setSelMarker(it.id);
     sheet.classList.add('on'); sheet.setAttribute('aria-hidden', 'false');
     document.body.classList.add('open');
     scrim.classList.add('on');
     highlightCard(it.id);
-    draw();
+    updateMapHint();
   }
   function closeDetail() {
     sheet.classList.remove('on'); sheet.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('open');
     scrim.classList.remove('on');
     state.sel = null;
+    setSelMarker(null);
     markSelected();
-    draw();
+    updateMapHint();
   }
   /* 시트만 닫기(선택·경로는 유지) */
   function hideSheet() {
@@ -1074,97 +840,16 @@
     }
     state.sel = it.id;
     markSelected();
-    fitRoute();
+    setSelMarker(it.id);
+    drawRouteLayers();
     toast('경로를 그렸어요 · ' + routeLine(ROUTE.m, ROUTE.min));
   }
   function closeRoute(quiet) {
     if (!ROUTE) return;
     ROUTE = null;
     box.classList.remove('routing');
-    draw();
+    clearRouteLayers();
     if (!quiet) toast('경로 안내를 닫았어요');
-  }
-  function fitRoute() {
-    if (!ROUTE) return;
-    var f = ROUTE.from, t = ROUTE.to;
-    var x0 = Math.min(f.lng, t.lng), x1 = Math.max(f.lng, t.lng);
-    var y0 = Math.min(f.lat, t.lat), y1 = Math.max(f.lat, t.lat);
-    var padX = Math.max(0.0045, (x1 - x0) * 0.22), padY = Math.max(0.0045, (y1 - y0) * 0.22);
-    x0 -= padX; x1 += padX; y0 -= padY; y1 += padY;
-    var cx = (x0 + x1) / 2, cy = (WY(y0) + WY(y1)) / 2;
-    var bw = Math.max(0.002, x1 - x0), bh = Math.max(0.002, WY(y0) - WY(y1));
-    var k = Math.min(W / (bw * s0), H / (bh * s0)) * 0.8;
-    animateTo(cx, cy, Math.max(1.1, Math.min(30, k)));
-  }
-
-  function routeGeom(s) {
-    var a = { x: W / 2 + (WX(ROUTE.from.lng) - view.cx) * s, y: H / 2 + (WY(ROUTE.from.lat) - view.cy) * s };
-    var b = { x: W / 2 + (WX(ROUTE.to.lng) - view.cx) * s, y: H / 2 + (WY(ROUTE.to.lat) - view.cy) * s };
-    var dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
-    var bend = Math.min(54, d * 0.15);
-    return { a: a, b: b, d: d, c: { x: (a.x + b.x) / 2 - dy / d * bend, y: (a.y + b.y) / 2 + dx / d * bend } };
-  }
-  function qPoint(g, t) {
-    var u = 1 - t;
-    return { x: u * u * g.a.x + 2 * u * t * g.c.x + t * t * g.b.x,
-      y: u * u * g.a.y + 2 * u * t * g.c.y + t * t * g.b.y };
-  }
-  function drawRoute(s) {
-    if (!ROUTE) return;
-    var g = routeGeom(s);
-    ctx.save();
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(g.a.x, g.a.y); ctx.quadraticCurveTo(g.c.x, g.c.y, g.b.x, g.b.y);
-    ctx.lineWidth = 8; ctx.strokeStyle = C.paper; ctx.globalAlpha = 0.7; ctx.stroke();
-    ctx.globalAlpha = 1; ctx.lineWidth = 3.4; ctx.strokeStyle = C.accent;
-    ctx.setLineDash([9, 7]); ctx.stroke(); ctx.setLineDash([]);
-    var steps = Math.max(2, Math.min(9, Math.round(g.d / 74)));
-    for (var i = 1; i < steps; i++) {
-      var t = i / steps, p = qPoint(g, t), q = qPoint(g, Math.min(1, t + 0.02));
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(q.y - p.y, q.x - p.x));
-      ctx.beginPath(); ctx.moveTo(5.2, 0); ctx.lineTo(-3.6, 4.4); ctx.lineTo(-3.6, -4.4); ctx.closePath();
-      ctx.fillStyle = C.accent; ctx.fill(); ctx.restore();
-    }
-    /* 출발 */
-    ctx.beginPath(); ctx.arc(g.a.x, g.a.y, 13, 0, 6.2832);
-    ctx.fillStyle = C.gps; ctx.globalAlpha = 0.16; ctx.fill(); ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.arc(g.a.x, g.a.y, 6.4, 0, 6.2832);
-    ctx.fillStyle = C.gps; ctx.fill(); ctx.lineWidth = 2.4; ctx.strokeStyle = C.paper; ctx.stroke();
-    /* 도착 */
-    ctx.beginPath(); ctx.arc(g.b.x, g.b.y, 15, 0, 6.2832);
-    ctx.fillStyle = C.accent; ctx.globalAlpha = 0.16; ctx.fill(); ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.arc(g.b.x, g.b.y, 6.6, 0, 6.2832);
-    ctx.fillStyle = C.accent; ctx.fill(); ctx.lineWidth = 2.4; ctx.strokeStyle = C.paper; ctx.stroke();
-    ctx.restore();
-  }
-  function pill(txt, x, y, col, above) {
-    ctx.save(); ctx.font = '800 10.5px Pretendard, sans-serif';
-    var maxW = W - 64;
-    while (txt.length > 4 && ctx.measureText(txt).width + 12 > maxW) txt = txt.slice(0, -1);
-    if (ctx.measureText(txt).width + 12 > maxW) txt = txt.slice(0, 4) + '…';
-    var w = ctx.measureText(txt).width + 12, h = 18;
-    var bx = Math.max(4, Math.min(W - w - 4, x - w / 2));
-    var by = above ? y - h - 4 : y + 4;
-    by = Math.max(4, Math.min(H - h - 4, by));
-    /* 지도 우측 조작 버튼(.mapctl) 밑으로는 라벨을 넣지 않는다 */
-    if (by < 268) bx = Math.max(4, Math.min(W - 52 - w, bx));
-    ctx.globalAlpha = 0.95; ctx.fillStyle = C.paper;
-    roundRect(bx, by, w, h, 6); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = col; ctx.lineWidth = 1.2; roundRect(bx, by, w, h, 6); ctx.stroke();
-    ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(txt, bx + 6, by + h / 2 + 0.5);
-    ctx.restore();
-  }
-  function drawRouteLabels(s) {
-    if (!ROUTE) return;
-    var g = routeGeom(s);
-    pill(ROUTE.from.kind === 'gps' ? '출발 · 내 위치' : '출발 · ' + ROUTE.from.label, g.a.x, g.a.y, C.gps, true);
-    var nm = ROUTE.to.name;
-    ctx.save(); ctx.font = '800 10.5px Pretendard, sans-serif';
-    while (nm.length > 3 && ctx.measureText('도착 · ' + nm).width + 12 > W - 20) nm = nm.slice(0, -1);
-    if (nm !== ROUTE.to.name) nm += '…';
-    ctx.restore();
-    pill('도착 · ' + nm, g.b.x, g.b.y, C.accent, false);
   }
 
   /* ---------------- staff panel ---------------- */
@@ -1203,53 +888,6 @@
     document.getElementById('staffGrid').innerHTML = html;
   }
 
-  /* ---------------- zoom ---------------- */
-  function zoomAt(px, py, factor) {
-    var s = s0 * view.k;
-    var wx = view.cx + (px - W / 2) / s, wy = view.cy + (py - H / 2) / s;
-    var k2 = Math.min(30, Math.max(1, view.k * factor));
-    var s2 = s0 * k2;
-    view.cx = wx - (px - W / 2) / s2;
-    view.cy = wy - (py - H / 2) / s2;
-    view.k = k2;
-    render();
-  }
-  function animateTo(lng, cy, k) {
-    var from = { cx: view.cx, cy: view.cy, k: view.k };
-    var to = { cx: lng, cy: cy, k: k };
-    var t0 = performance.now(), dur = 340;
-    function step(t) {
-      var e = Math.min(1, Math.max(0, (t - t0) / dur)), u = Math.max(0, Math.min(1, 1 - Math.pow(1 - e, 3)));
-      view.cx = from.cx + (to.cx - from.cx) * u;
-      view.cy = from.cy + (to.cy - from.cy) * u;
-      view.k = from.k + (to.k - from.k) * u;
-      render();
-      if (e < 1) requestAnimationFrame(step);
-    }
-    requestAnimationFrame(step);
-  }
-  function bboxOf(list) {
-    if (!list.length) return null;
-    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-    list.forEach(function (i) {
-      if (i.lng < x0) x0 = i.lng; if (i.lng > x1) x1 = i.lng;
-      if (i.lat < y0) y0 = i.lat; if (i.lat > y1) y1 = i.lat;
-    });
-    return { x0: x0 - 0.012, x1: x1 + 0.012, y0: y0 - 0.01, y1: y1 + 0.01 };
-  }
-  function fitTo(list) {
-    var b = bboxOf(list);
-    if (!b) return;
-    var cx = (b.x0 + b.x1) / 2;
-    var cy = (WY(b.y0) + WY(b.y1)) / 2;
-    var bw = Math.max(0.012, b.x1 - b.x0), bh = Math.max(0.012, WY(b.y0) - WY(b.y1));
-    var k = Math.min(W / (bw * s0), H / (bh * s0)) * 0.86;
-    animateTo(cx, cy, Math.max(1.15, Math.min(20, k)));
-  }
-  function zoomAll() {
-    animateTo((B.lon0 + B.lon1) / 2, (WY(B.lat0) + WY(B.lat1)) / 2, 1);
-  }
-
   /* ---------------- 현재 지역 배지 ---------------- */
   var AREA_T = 0, AREA_TIMER = 0;
   function inRing(r, x, y) {
@@ -1261,8 +899,9 @@
     return inside;
   }
   function featAt(lng, lat) {
-    for (var i = 0; i < G.feats.length; i++) {
-      var f = G.feats[i];
+    var feats = (G && G.feats) || [];
+    for (var i = 0; i < feats.length; i++) {
+      var f = feats[i];
       for (var k = 0; k < f.r.length; k++) if (inRing(f.r[k], lng, lat)) return f;
     }
     return null;
@@ -1286,9 +925,9 @@
     return best ? { d: best, m: bd } : null;
   }
   function areaInfo() {
-    var lat = latOf(view.cy), lng = view.cx;
-    var f = featAt(lng, lat);
-    var nd = nearestDong(lat, lng);
+    var c = km.ready ? km.map.getCenter() : { lat: CENTER[0], lng: CENTER[1] };
+    var f = featAt(c.lng, c.lat);
+    var nd = nearestDong(c.lat, c.lng);
     var sgg = f ? featLabel(f) : '';
     var dong = '';
     if (nd && nd.m < 2800) dong = nd.d.n;
@@ -1306,7 +945,7 @@
   }
   function updateArea() {
     var main = document.getElementById('abMain'), sub = document.getElementById('abSub');
-    if (view.k <= 1.22) {
+    if (!km.ready || km.map.getZoom() < 10) {
       main.textContent = '부산·경남';
       sub.textContent = '전체 보기';
       return;
@@ -1323,10 +962,10 @@
 
   function setRef(r) {
     REF = r;
+    updateRefMarker();
     updateLocChip();
     updateSortAvailability();
     renderList();
-    draw();
     if (ROUTE) {
       setRoute(ROUTE.to, REF);          // 출발지가 바뀌면 경로를 새 기준점으로 다시
     } else if (PENDING) {
@@ -1339,11 +978,11 @@
     REF = null;
     PENDING = null;
     if (ROUTE) closeRoute(true);
+    updateRefMarker();
     updateLocChip();
     updateSortAvailability();
     if (state.sort === 'near') setSort('recent');
     else renderList();
-    draw();
   }
   function updateLocChip() {
     var chip = document.getElementById('locChip');
@@ -1372,9 +1011,8 @@
     setRef({ lat: lat, lng: lng, acc: acc, kind: 'gps', label: label });
     toast('내 위치를 잡았어요 · ' + label);
     if (state.sort !== 'near') setSort('near', true);
-    if (ROUTE) return;                  // 경로 화면은 fitRoute가 맞춘 그대로 둠
-    var k = Math.max(view.k, 24);
-    animateTo(lng, WY(lat), k);
+    if (ROUTE) return;                  // 경로 화면은 경로 경계에 맞춘 그대로 둠
+    if (km.ready) km.map.setView([lat, lng], Math.max(km.map.getZoom(), 16), { animate: true });
   }
   function locate() {
     if (!navigator.geolocation) { gpsFail('이 기기에서 위치 기능을 쓸 수 없어요'); return; }
@@ -1415,7 +1053,8 @@
     pkScrim.classList.remove('on');
   }
   function renderPicker(q) {
-    var cLat = REF ? REF.lat : latOf(view.cy), cLng = REF ? REF.lng : view.cx;
+    var cLat = REF ? REF.lat : (km.ready ? km.map.getCenter().lat : CENTER[0]);
+    var cLng = REF ? REF.lng : (km.ready ? km.map.getCenter().lng : CENTER[1]);
     var list = DONGS.map(function (d) {
       return { d: d, m: haversine(cLat, cLng, d.lat, d.lng) };
     });
@@ -1445,86 +1084,14 @@
     document.getElementById('pkList').innerHTML = html || '<div class="pk-sgg">찾는 동네가 없어요</div>';
   }
 
-  /* ---------------- interaction: map ---------------- */
-  var drag = null, pointers = {}, pinch0 = 0, moved = 0;
-  box.addEventListener('pointerdown', function (e) {
-    if (e.target.closest('.mapctl') || e.target.closest('.loc-chip') || e.target.closest('.area-badge') || e.target.closest('.routebar')) return;
-    pointers[e.pointerId] = e;
-    if (box.setPointerCapture) box.setPointerCapture(e.pointerId);
-    if (Object.keys(pointers).length === 1) {
-      drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy };
-      moved = 0; box.classList.add('drag');
-    } else if (Object.keys(pointers).length === 2) {
-      var k = Object.keys(pointers);
-      pinch0 = dist(pointers[k[0]], pointers[k[1]]);
-      drag = null;
-    }
+  /* ---------------- events: map controls ---------------- */
+  document.getElementById('zin').addEventListener('click', function () { if (km.ready) km.map.zoomIn(); });
+  document.getElementById('zout').addEventListener('click', function () { if (km.ready) km.map.zoomOut(); });
+  document.getElementById('zreset').addEventListener('click', function () { fitCurrent(); });
+  document.getElementById('ztype').addEventListener('click', function () {
+    if (!km.ready) return;
+    setMapMode(km.mode === 'normal' ? 'sat' : 'normal');
   });
-  function dist(a, b) { return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); }
-  box.addEventListener('pointermove', function (e) {
-    if (!pointers[e.pointerId]) return;
-    pointers[e.pointerId] = e;
-    var ids = Object.keys(pointers);
-    if (ids.length === 2 && pinch0) {
-      var d = dist(pointers[ids[0]], pointers[ids[1]]);
-      if (d > 0) {
-        var rect = box.getBoundingClientRect();
-        var mx = (pointers[ids[0]].clientX + pointers[ids[1]].clientX) / 2 - rect.left;
-        var my = (pointers[ids[0]].clientY + pointers[ids[1]].clientY) / 2 - rect.top;
-        zoomAt(mx, my, d / pinch0);
-        pinch0 = d;
-      }
-      return;
-    }
-    if (!drag) return;
-    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    moved = Math.max(moved, Math.hypot(dx, dy));
-    var s = s0 * view.k;
-    view.cx = drag.cx - dx / s;
-    view.cy = drag.cy - dy / s;
-    render();
-  });
-  function endPointer(e) {
-    delete pointers[e.pointerId];
-    if (Object.keys(pointers).length < 2) pinch0 = 0;
-    if (drag && Object.keys(pointers).length === 0) {
-      box.classList.remove('drag');
-      if (moved < 7) tapAt(e.clientX, e.clientY);
-      drag = null;
-    }
-  }
-  box.addEventListener('pointerup', endPointer);
-  box.addEventListener('pointercancel', endPointer);
-  box.addEventListener('wheel', function (e) {
-    e.preventDefault();
-    var rect = box.getBoundingClientRect();
-    zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0016));
-  }, { passive: false });
-
-  function tapAt(clientX, clientY) {
-    var rect = box.getBoundingClientRect();
-    var x = clientX - rect.left, y = clientY - rect.top;
-    var best = null, bd = 20;
-    hits.forEach(function (p) {
-      var d = Math.hypot(p.x + p.ox - x, p.y + p.oy - y);
-      if (d < bd) { bd = d; best = p; }
-    });
-    if (!best) return;
-    if (best.n && best.n > 1) {
-      var lngs = best.items.map(function (i) { return i.lng; }), lats = best.items.map(function (i) { return i.lat; });
-      var x0 = Math.min.apply(null, lngs) - 0.02, x1 = Math.max.apply(null, lngs) + 0.02;
-      var y0 = Math.min.apply(null, lats) - 0.015, y1 = Math.max.apply(null, lats) + 0.015;
-      var cx = (x0 + x1) / 2, cy = (WY(y0) + WY(y1)) / 2;
-      var k = Math.min(W / ((x1 - x0) * s0), H / ((WY(y0) - WY(y1)) * s0)) * 0.9;
-      animateTo(cx, cy, Math.max(view.k * 1.8, Math.min(18, k)));
-      return;
-    }
-    openDetail(best.it);
-  }
-
-  document.getElementById('zin').addEventListener('click', function () { zoomAt(W / 2, H / 2, 1.7); });
-  document.getElementById('zout').addEventListener('click', function () { zoomAt(W / 2, H / 2, 1 / 1.7); });
-  document.getElementById('zreset').addEventListener('click', function () { zoomAll(); });
 
   /* ---------------- events: tabs & filters ---------------- */
   document.querySelector('.tabs').addEventListener('click', function (e) {
@@ -1539,7 +1106,7 @@
     document.querySelector('.filters').style.display = state.tab === 'staff' ? 'none' : '';
     document.querySelector('header.hd .search').style.display = state.tab === 'staff' ? 'none' : '';
     if (state.tab === 'staff') closeDetail();
-    else render();
+    else setTimeout(function () { if (km.ready) { try { km.map.invalidateSize(); } catch (err) {} } }, 60);
   });
 
   document.querySelector('.filters').addEventListener('click', function (e) {
@@ -1547,9 +1114,8 @@
     var row = b.parentNode.id, v = b.dataset.v;
     if (row === 'rowStaff') state.staff = v;
     else if (row === 'rowRegion') state.region = v;
-    renderChips(); renderList(); render();
-    if (state.staff !== '전체' || state.region !== '전체') fitTo(current());
-    else zoomAll();
+    renderChips(); renderList();
+    fitCurrent();
   });
 
   var qTimer = 0;
@@ -1558,13 +1124,14 @@
     clearTimeout(qTimer);
     qTimer = setTimeout(function () {
       state.q = qEl.value.trim().toLowerCase();
-      renderList(); render();
+      renderList();
+      fitCurrent();
     }, 130);
   });
   document.getElementById('qClear').addEventListener('click', function () {
     qEl.value = ''; state.q = '';
     document.getElementById('searchBox').classList.remove('hasq');
-    renderList(); render(); qEl.focus();
+    renderList(); fitCurrent(); qEl.focus();
   });
 
   var sortBtn = document.getElementById('sortBtn');
@@ -1579,7 +1146,6 @@
     });
     closeSort();
     renderList();
-    if (!silent) draw();
   }
   function openSort() {
     updateSortAvailability();
@@ -1603,7 +1169,7 @@
   gpsBtn.addEventListener('click', function (e) {
     e.stopPropagation();
     if (REF && REF.kind === 'gps') {
-      animateTo(REF.lng, WY(REF.lat), Math.max(view.k, 8));
+      if (km.ready) km.map.setView([REF.lat, REF.lng], Math.max(km.map.getZoom(), 16), { animate: true });
       locate();
     } else locate();
   });
@@ -1613,7 +1179,7 @@
     toast('내 위치 표시를 꿨어요');
   });
   document.getElementById('locChip').addEventListener('click', function () {
-    if (REF) animateTo(REF.lng, WY(REF.lat), Math.max(view.k, 18));
+    if (REF && km.ready) km.map.setView([REF.lat, REF.lng], Math.max(km.map.getZoom(), 16), { animate: true });
   });
   document.getElementById('areaBadge').addEventListener('click', function () { openPicker(); });
 
@@ -1630,7 +1196,7 @@
     closePicker();
     setRef({ lat: lat, lng: lng, acc: 300, kind: 'dong', label: b.dataset.lab + ' ' + b.dataset.n });
     setSort('near', true);
-    if (!ROUTE) animateTo(lng, WY(lat), Math.max(view.k, 18));
+    if (!ROUTE) { if (km.ready) km.map.setView([lat, lng], Math.max(km.map.getZoom(), 15), { animate: true }); }
     else toast(b.dataset.lab + ' ' + b.dataset.n + ' 기준으로 경로를 다시 그렸어요');
   });
 
@@ -1646,8 +1212,8 @@
     state.staff = c.dataset.s;
     var tab = document.querySelector('.tab[data-tab="map"]');
     tab.click();
-    renderChips(); renderList(); render();
-    fitTo(current());
+    renderChips(); renderList();
+    fitCurrent();
   });
 
   scrim.addEventListener('click', closeDetail);
@@ -1655,7 +1221,6 @@
     e.stopPropagation();
     closeRoute();
   });
-  document.getElementById('routebar').addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (sheet.classList.contains('on')) closeDetail();
@@ -1663,31 +1228,43 @@
   });
 
   /* ---------------- boot ---------------- */
-  function renderAll() { renderChips(); renderList(); render(); }
+  function renderAll() { renderChips(); renderList(); }
   function boot() {
-    var elDate = document.getElementById('hdDate');
-    if (elDate) elDate.textContent = TODAY.replace(/-/g, '.');
     var elStamp = document.getElementById('stampN');
     if (elStamp) elStamp.textContent = ITEMS.length;
     document.getElementById('tabMapN').textContent = ITEMS.length;
     document.getElementById('tabStaffN').textContent = EMPS.length;
     readPalette();
-    buildBase();
-    measure();
+    initMap();
     renderStaff();
     renderAll();
     updateLocChip();
     updateSortAvailability();
+    fitAll();
     updateArea();
-    if (window.ResizeObserver) new ResizeObserver(function () { measure(); render(); }).observe(box);
-    else window.addEventListener('resize', function () { measure(); render(); });
+    if (window.ResizeObserver) {
+      new ResizeObserver(function () { if (km.ready) { try { km.map.invalidateSize(); } catch (e) {} } }).observe(box);
+    } else {
+      window.addEventListener('resize', function () { if (km.ready) { try { km.map.invalidateSize(); } catch (e) {} } });
+    }
     if (window.matchMedia) {
       var mq = window.matchMedia('(prefers-color-scheme: dark)');
-      var onTheme = function () { readPalette(); renderLegend(); draw(); };
+      var onTheme = function () {
+        readPalette();
+        km.iconBase = {}; km.iconSel = {};
+        renderLegend(); renderMarkers();
+      };
       if (mq.addEventListener) mq.addEventListener('change', onTheme);
       else if (mq.addListener) mq.addListener(onTheme);
     }
   }
+  /* 검증·디버그용 핸들 (화면에는 영향 없음) */
+  window.__curly = {
+    km: km, state: state, C: C,
+    list: function () { return LIST; },
+    fitCurrent: fitCurrent, fitAll: fitAll, openDetail: openDetail, setMapMode: setMapMode
+  };
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
